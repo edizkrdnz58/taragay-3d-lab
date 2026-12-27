@@ -1025,13 +1025,16 @@ export class CircuitEngine {
       } else if (p.type === 'ov9782_cam') {
         const hit = this.raycastCallback ? this.raycastCallback(p, 'camera') : null;
         p.sensorHit = hit;
-        p.distance_m = hit ? hit.distance_m : null;
+        p.distance_m = hit ? (hit.monoDistance_m ?? hit.distance_m) : null;
         this.netUart.set(uf.find(pinKey(p.id, 'TX')), {
           kind: 'camera',
           detected: Boolean(hit?.detected),
           label: hit?.label || 'YOK',
           distance_m: hit?.distance_m ?? null,
-          rawDist: hit?._rawDist ?? null,
+          monoDistance_m: hit?.monoDistance_m ?? hit?.distance_m ?? null,
+          monoRawDist: hit?.monoRawDist ?? hit?._rawDist ?? null,
+          bboxWidthPx: hit?.bboxWidthPx ?? null,
+          rawDist: hit?.monoRawDist ?? hit?._rawDist ?? null,
           targetAngleDeg: hit?.targetAngleDeg ?? 0,
           targetPitchDeg: hit?.targetPitchDeg ?? 0,
           isEnemy: hit?.isEnemy !== undefined ? hit.isEnemy : true,

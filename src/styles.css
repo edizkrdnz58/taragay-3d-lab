@@ -235,6 +235,19 @@ html, body {
 }
 .pip-resize-btn:hover { background: rgba(56,189,248,0.35); }
 .pip-resize-btn.pip-lg { bottom: 242px; }
+.pip-bs-btn {
+  position: absolute; right: 44px; bottom: 158px; z-index: 14;
+  height: 20px; padding: 0 7px;
+  border: 1px solid rgba(56,189,248,0.45);
+  background: rgba(8,15,28,0.82); color: #cbd5e1;
+  border-radius: 4px; cursor: pointer; font-size: 10px; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.pip-bs-btn:hover { background: rgba(56,189,248,0.28); color: #fff; }
+.pip-bs-btn.active {
+  background: rgba(14,165,233,0.45); border-color: #38bdf8; color: #e0f2fe;
+}
+.pip-bs-btn.pip-lg { bottom: 242px; }
 
 #bottom-drawer {
   height: 168px; min-height: 168px;

@@ -7,6 +7,16 @@ import { createPartMesh, updatePartVisuals } from './meshes.js';
 
 const MAX_FLOW_BEADS = 240;
 
+export function computeDigitalBoresightViewOffset(pw, ph, rawIx, rawIy, zoom = 1.35) {
+  const fullW = pw * zoom;
+  const fullH = ph * zoom;
+  const dx = Math.max(-pw * 0.42, Math.min(pw * 0.42, rawIx - pw / 2));
+  const dy = Math.max(-ph * 0.42, Math.min(ph * 0.42, rawIy - ph / 2));
+  const ox = (fullW - pw) / 2 + dx * zoom;
+  const oy = (fullH - ph) / 2 + dy * zoom;
+  return { fullW, fullH, ox, oy, shiftPxX: Math.round(dx), shiftPxY: Math.round(dy) };
+}
+
 function makeBenchMatTexture() {
   const c = document.createElement('canvas');
   c.width = 1440;
@@ -96,6 +106,7 @@ export class Workbench3D {
     this.showCurrentFlow = true;
     this.showPip = true;
     this.pipScale = 1;
+    this.digitalBoresight = false;
     this.snapToGrid = false;
 
     this.partViews = new Map();
@@ -845,10 +856,24 @@ export class Workbench3D {
         const signedYaw = Math.atan2(toT.dot(localRight), fwdDist) * (180 / Math.PI);
         const signedPitch = Math.atan2(toT.dot(localUp), fwdDist) * (180 / Math.PI);
 
+        // Monocular pinhole distance from known balloon diameter (0.96 u = 2.112 m) & OV9782 48° VFOV
+        let monoDistance_m = null;
+        let monoRawDist = null;
+        let bboxWidthPx = null;
+        if (kind === 'camera') {
+          const fPx = (168 / 2) / Math.tan((48 * Math.PI) / 360);
+          bboxWidthPx = Math.max(4, Math.round((fPx * 0.96) / Math.max(0.5, fwdDist)));
+          monoRawDist = (fPx * 0.96) / bboxWidthPx;
+          monoDistance_m = Number((monoRawDist * 2.2).toFixed(2));
+        }
+
         const rec = {
           _rawDist: fwdDist,
           detected: true,
           distance_m: Number((distUnits * 2.2).toFixed(2)),
+          monoDistance_m,
+          monoRawDist,
+          bboxWidthPx,
           targetId: target.id,
           isEnemy,
           label,
@@ -1027,9 +1052,11 @@ export class Workbench3D {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     const sizeBtn = document.getElementById('btn-pip-size');
+    const bsBtn = document.getElementById('btn-pip-bs');
     const tooNarrow = !this.showPip || !pipHudCanvas || w < 380 || h < 260;
     if (pipHudCanvas) pipHudCanvas.style.visibility = tooNarrow ? 'hidden' : 'visible';
     if (sizeBtn) sizeBtn.style.visibility = tooNarrow ? 'hidden' : 'visible';
+    if (bsBtn) bsBtn.style.visibility = tooNarrow ? 'hidden' : 'visible';
     if (tooNarrow) return;
 
     const camPart = [...this.engine.parts.values()].find(p => p.type === 'ov9782_cam' && p.powered);
@@ -1059,10 +1086,45 @@ export class Workbench3D {
     const origin = new THREE.Vector3(0, 0.36, -0.52).applyMatrix4(camView.group.matrixWorld);
     const forward = new THREE.Vector3(0, 0, -1).transformDirection(camView.group.matrixWorld).normalize();
     const look = origin.clone().addScaledVector(forward, 6);
+    this.pipCamera.clearViewOffset();
     this.pipCamera.position.copy(origin);
     this.pipCamera.lookAt(look);
     this.pipCamera.aspect = pw / ph;
     this.pipCamera.updateProjectionMatrix();
+
+    // Compute effector rays & apply optional Digital Boresight (shifts PiP crop so laser impact sits dead-center!)
+    const effRecords = [];
+    let digShift = null;
+    if (camPart.mountedOn) {
+      const effs = [...this.engine.parts.values()].filter(
+        e => e.mountedOn === camPart.mountedOn && (e.type === 'laser_module' || e.type === 'ballistic_launcher')
+      );
+      for (const eff of effs) {
+        const effView = this.partViews.get(eff.id);
+        if (!effView) continue;
+        effView.group.updateMatrixWorld(true);
+        const lOrig = new THREE.Vector3(0, getRayOriginLocalY(eff.type), -0.45).applyMatrix4(effView.group.matrixWorld);
+        const lFwd = new THREE.Vector3(0, 0, -1).transformDirection(effView.group.matrixWorld).normalize();
+        const previewHit = eff.sensorHit?.hitPoint ? eff.sensorHit : this._performSensorRaycast(eff, 'laser');
+        // Aim priority: laser's own surface hit -> camera monocular range -> fixed 10 m
+        const fallbackDistU = camPart.sensorHit?.monoRawDist || (10.0 / 2.2);
+        const aimPt = previewHit?.hitPoint
+          ? new THREE.Vector3(...previewHit.hitPoint)
+          : lOrig.clone().addScaledVector(lFwd, fallbackDistU);
+        effRecords.push({ eff, previewHit, aimPt });
+      }
+      if (this.digitalBoresight && effRecords.length > 0) {
+        const primary = effRecords.find(r => r.eff.type === 'laser_module') || effRecords[0];
+        const rawNdc = primary.aimPt.clone().project(this.pipCamera);
+        if (rawNdc.z >= -1 && rawNdc.z <= 1) {
+          const rawIx = (rawNdc.x * 0.5 + 0.5) * pw;
+          const rawIy = (-rawNdc.y * 0.5 + 0.5) * ph;
+          const vo = computeDigitalBoresightViewOffset(pw, ph, rawIx, rawIy, 1.35);
+          this.pipCamera.setViewOffset(vo.fullW, vo.fullH, vo.ox, vo.oy, pw, ph);
+          digShift = vo;
+        }
+      }
+    }
 
     // Hide camera beam cone while rendering from inside the lens
     const camBeam = this.beamObjects.get(camPart.id);
@@ -1126,57 +1188,43 @@ export class Workbench3D {
     ctx.moveTo(pw / 2, ph / 2 - 12); ctx.lineTo(pw / 2, ph / 2 + 12);
     ctx.stroke();
 
-    // Live CCIP Impact Point Reticle (◎) bound directly to each laser / launcher's OWN 3D ray (zero LiDAR dependency)
-    if (camPart.mountedOn) {
-      const effs = [...this.engine.parts.values()].filter(
-        e => e.mountedOn === camPart.mountedOn && (e.type === 'laser_module' || e.type === 'ballistic_launcher')
-      );
-      for (const eff of effs) {
-        const effView = this.partViews.get(eff.id);
-        if (!effView) continue;
-        effView.group.updateMatrixWorld(true);
-        const lOrig = new THREE.Vector3(0, getRayOriginLocalY(eff.type), -0.45).applyMatrix4(effView.group.matrixWorld);
-        const lFwd = new THREE.Vector3(0, 0, -1).transformDirection(effView.group.matrixWorld).normalize();
-        const previewHit = eff.sensorHit?.hitPoint ? eff.sensorHit : this._performSensorRaycast(eff, 'laser');
-        const aimPt = previewHit?.hitPoint
-          ? new THREE.Vector3(...previewHit.hitPoint)
-          : lOrig.clone().addScaledVector(lFwd, 10.0 / 2.2);
-        const pNdc = aimPt.project(this.pipCamera);
-        if (pNdc.z < -1 || pNdc.z > 1) continue;
-        const ix = (pNdc.x * 0.5 + 0.5) * pw;
-        const iy = (-pNdc.y * 0.5 + 0.5) * ph;
-        if (ix < -20 || ix > pw + 20 || iy < -20 || iy > ph + 20) continue;
+    // Live CCIP Impact Point Reticle (◎) bound directly to each laser / launcher's OWN 3D ray (or Digital Boresight center)
+    for (const { eff, previewHit, aimPt } of effRecords) {
+      const pNdc = aimPt.clone().project(this.pipCamera);
+      if (pNdc.z < -1 || pNdc.z > 1) continue;
+      const ix = (pNdc.x * 0.5 + 0.5) * pw;
+      const iy = (-pNdc.y * 0.5 + 0.5) * ph;
+      if (ix < -20 || ix > pw + 20 || iy < -20 || iy > ph + 20) continue;
 
-        const isActive = eff.type === 'laser_module' ? eff.laserOn : (this.engine.time - (eff.lastShotTime || -10)) < 0.35;
-        const onTarget = Boolean(previewHit?.hitPoint);
-        const ccipCol = isActive ? '#ef4444' : onTarget ? '#38bdf8' : '#f59e0b';
-        const lineCol = isActive ? 'rgba(239,68,68,0.65)' : onTarget ? 'rgba(56,189,248,0.6)' : 'rgba(245,158,11,0.5)';
-        const distPx = Math.hypot(ix - pw / 2, iy - ph / 2);
-        if (distPx > 6) {
-          ctx.save();
-          ctx.strokeStyle = lineCol;
-          ctx.setLineDash([3, 3]);
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.moveTo(pw / 2, ph / 2);
-          ctx.lineTo(ix, iy);
-          ctx.stroke();
-          ctx.restore();
-        }
-        // Double-ring CCIP target marker ◎
-        ctx.strokeStyle = ccipCol;
-        ctx.lineWidth = 1.6;
+      const isActive = eff.type === 'laser_module' ? eff.laserOn : (this.engine.time - (eff.lastShotTime || -10)) < 0.35;
+      const onTarget = Boolean(previewHit?.hitPoint);
+      const ccipCol = isActive ? '#ef4444' : onTarget ? '#38bdf8' : '#f59e0b';
+      const lineCol = isActive ? 'rgba(239,68,68,0.65)' : onTarget ? 'rgba(56,189,248,0.6)' : 'rgba(245,158,11,0.5)';
+      const distPx = Math.hypot(ix - pw / 2, iy - ph / 2);
+      if (distPx > 6) {
+        ctx.save();
+        ctx.strokeStyle = lineCol;
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.arc(ix, iy, 7, 0, Math.PI * 2);
+        ctx.moveTo(pw / 2, ph / 2);
+        ctx.lineTo(ix, iy);
         ctx.stroke();
-        ctx.fillStyle = ccipCol;
-        ctx.beginPath();
-        ctx.arc(ix, iy, 2.1, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.font = 'bold 8.5px Consolas, monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(eff.type === 'laser_module' ? 'LZR' : 'ATC', ix + 9, iy + 3);
+        ctx.restore();
       }
+      // Double-ring CCIP target marker ◎
+      ctx.strokeStyle = ccipCol;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = ccipCol;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = 'bold 8.5px Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(eff.type === 'laser_module' ? 'LZR' : 'ATC', ix + 9, iy + 3);
     }
 
     // Circular radar with No-Fire zone
@@ -1196,18 +1244,28 @@ export class Workbench3D {
       ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + Math.cos(pa) * (rr - 2), ry + Math.sin(pa) * (rr - 2)); ctx.stroke();
     }
 
-    // Telemetry + Score + Manual badge
-    ctx.fillStyle = 'rgba(8, 15, 28, 0.72)';
-    ctx.fillRect(4, 4, 168, turret?.manualMode ? 52 : 38);
+    // Telemetry + Score + Manual / Digital Boresight badges
+    const extraLines = (turret?.manualMode ? 1 : 0) + (digShift ? 1 : 0);
+    ctx.fillStyle = 'rgba(8, 15, 28, 0.74)';
+    ctx.fillRect(4, 4, 178, 38 + extraLines * 14);
     ctx.fillStyle = '#e0f2fe';
     ctx.font = 'bold 10px Consolas, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`YKI | ${lidar?.distance_m ? lidar.distance_m.toFixed(1) + 'm' : '--'} | IMHA: ${this.engine.stats.enemyPopped}`, 9, 17);
+    const rngLabel = camPart.sensorHit?.monoDistance_m && !lidar?.sensorHit
+      ? `MONO ${camPart.sensorHit.monoDistance_m.toFixed(1)}m`
+      : (lidar?.distance_m ? `${lidar.distance_m.toFixed(1)}m` : '--');
+    ctx.fillText(`YKI | ${rngLabel} | IMHA: ${this.engine.stats.enemyPopped}`, 9, 17);
     ctx.fillStyle = inNoFire ? '#f87171' : '#86efac';
     ctx.fillText(inNoFire ? 'ATESE YASAK ALAN!' : `P:${(turret?.angle ?? 0).toFixed(1)}° T:${(turret?.tiltAngle ?? 0).toFixed(1)}°`, 9, 32);
+    let ty = 46;
+    if (digShift) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(`DIG-BS (${digShift.shiftPxX >= 0 ? '+' : ''}${digShift.shiftPxX},${digShift.shiftPxY >= 0 ? '+' : ''}${digShift.shiftPxY}px)`, 9, ty);
+      ty += 14;
+    }
     if (turret?.manualMode) {
       ctx.fillStyle = '#fde047';
-      ctx.fillText('MANUEL (WASD + F)', 9, 48);
+      ctx.fillText('MANUEL (WASD + F)', 9, ty);
     }
   }
 

@@ -311,6 +311,82 @@ if (pkt && pkt.kind === 'telemetry') {
     ],
   },
 
+  camera_mono_digital_bs: {
+    name: 'Kamera Monoküler + Dijital Boresight (LiDARsız)',
+    parts: [
+      { id: 'psu1', type: 'smps_psu', pos: [-4.6, 0, 2.6], rotY: 0, psuOn: true },
+      { id: 'estop1', type: 'estop_button', pos: [-2.2, 0, 2.8], rotY: 0, estopPressed: false },
+      { id: 'buck1', type: 'buck_24_5', pos: [0.0, 0, 2.6], rotY: 0 },
+      {
+        id: 'stm32_1', type: 'stm32_f446re', pos: [0.0, 0, 0.7], rotY: 0,
+        code: `// OV9782 Monoküler Mesafe + Dijital Boresight (LiDAR YOK!)
+const cam = api.uartRead('RX');
+if (cam && cam.kind === 'camera') {
+  const pan = api.state.panAngle || 0;
+  const tilt = api.state.tiltAngle || 0;
+  const monoM = cam.monoDistance_m || cam.distance_m || 0;
+  const isEnemy = cam.isEnemy !== false;
+  if (cam.detected && isEnemy && monoM > 0.4) {
+    const rawDist = Math.max(0.8, cam.monoRawDist || (monoM / 2.2));
+    const r2d = 180 / Math.PI;
+    const pYaw = -Math.atan2(api.state.laserOffsetX || 0, rawDist) * r2d - (api.state.laserBoresightYaw || 0);
+    const pPitch = -Math.atan2(api.state.laserOffsetY || 0, rawDist) * r2d - (api.state.laserBoresightPitch || 0);
+    const eY = (cam.targetAngleDeg || 0) + pYaw;
+    const eP = (cam.targetPitchDeg || 0) + pPitch;
+    api.turretMove('PA0', 'PA1', Math.max(-95, Math.min(95, pan + eY)), Math.max(-25, Math.min(35, tilt + eP)));
+    const lock = Math.abs(eY) < 6.0 && Math.abs(eP) < 6.0 && monoM <= 16.0;
+    api.digitalWrite('PB0', lock ? 1 : 0);
+    api.digitalWrite('PB1', lock ? 1 : 0);
+    api.oledPrint([
+      'MONO KAMERA + BS',
+      'd(MONO): ' + monoM.toFixed(2) + ' m',
+      'w=' + (cam.bboxWidthPx || 0) + 'px P:' + pan.toFixed(1),
+      lock ? 'KILIT + ATESTE!' : 'TAKIP EDILIYOR'
+    ]);
+  } else {
+    api.digitalWrite('PB0', 0);
+    api.digitalWrite('PB1', 0);
+    api.turretMove('PA0', 'PA1', Math.sin(api.time * 0.5) * 40, -3);
+    api.oledPrint(['MONO KAMERA', cam.detected ? 'DOST! ATES YOK' : 'HEDEF ARANIYOR', 'LiDAR: YOK', '']);
+  }
+} else {
+  api.digitalWrite('PB0', 0);
+  api.oledPrint(['MONO KAMERA', 'VERI YOK', 'OV9782 TX->RX', 'kontrol edin!']);
+}`,
+      },
+      { id: 'oled1', type: 'oled_i2c', pos: [3.2, 0, 1.8], rotY: -0.25 },
+      { id: 'led1', type: 'led_indicator', pos: [3.3, 0, 0.0], rotY: 0 },
+      { id: 'turret1', type: 'pan_tilt_turret', pos: [0.0, 0, -2.0], rotY: 0, noFireMin: -6, noFireMax: 6, noSlewMin: -100, noSlewMax: 100 },
+      // Kameranın TAM ÜSTÜNDE Lazer (LiDAR YOK!)
+      { id: 'cam1', type: 'ov9782_cam', pos: [0.0, 1.8, -2.0], rotY: 0, mountedOn: 'turret1', mountSlot: 'center', mountTier: 0 },
+      { id: 'laser1', type: 'laser_module', pos: [0.0, 2.5, -2.0], rotY: 0, mountedOn: 'turret1', mountSlot: 'center', mountTier: 1 },
+      { id: 'balloon1', type: 'target_balloon', pos: [1.5, 0.35, -6.2], rotY: 0, balloonColor: 'red', targetModel: 'f16', balloonSway: true },
+    ],
+    wires: [
+      { fromPart: 'psu1', fromPin: '24V', toPart: 'estop1', toPin: 'IN', color: '#ef4444' },
+      { fromPart: 'estop1', fromPin: 'OUT', toPart: 'buck1', toPin: 'IN+', color: '#ef4444' },
+      { fromPart: 'estop1', fromPin: 'OUT', toPart: 'turret1', toPin: '24V', color: '#ef4444' },
+      { fromPart: 'psu1', fromPin: 'GND', toPart: 'buck1', toPin: 'IN-', color: '#1e293b' },
+      { fromPart: 'psu1', fromPin: 'GND', toPart: 'turret1', toPin: 'GND', color: '#1e293b' },
+      { fromPart: 'buck1', fromPin: 'OUT-', toPart: 'stm32_1', toPin: 'GND', color: '#1e293b' },
+      { fromPart: 'stm32_1', fromPin: 'GND', toPart: 'cam1', toPin: 'GND', color: '#1e293b' },
+      { fromPart: 'stm32_1', fromPin: 'GND', toPart: 'laser1', toPin: 'GND', color: '#1e293b' },
+      { fromPart: 'stm32_1', fromPin: 'GND', toPart: 'oled1', toPin: 'GND', color: '#1e293b' },
+      { fromPart: 'stm32_1', fromPin: 'GND', toPart: 'led1', toPin: 'CATHODE', color: '#1e293b' },
+      { fromPart: 'buck1', fromPin: 'OUT+', toPart: 'stm32_1', toPin: '5V', color: '#f97316' },
+      { fromPart: 'buck1', fromPin: 'OUT+', toPart: 'cam1', toPin: '5V', color: '#f97316' },
+      { fromPart: 'buck1', fromPin: 'OUT+', toPart: 'laser1', toPin: '5V', color: '#f97316' },
+      { fromPart: 'stm32_1', fromPin: '3V3', toPart: 'oled1', toPin: '3V3', color: '#ec4899' },
+      { fromPart: 'cam1', fromPin: 'TX', toPart: 'stm32_1', toPin: 'RX', color: '#f59e0b' },
+      { fromPart: 'stm32_1', fromPin: 'SDA', toPart: 'oled1', toPin: 'SDA', color: '#10b981' },
+      { fromPart: 'stm32_1', fromPin: 'SCL', toPart: 'oled1', toPin: 'SCL', color: '#3b82f6' },
+      { fromPart: 'stm32_1', fromPin: 'PA0', toPart: 'turret1', toPin: 'PAN', color: '#a855f7' },
+      { fromPart: 'stm32_1', fromPin: 'PA1', toPart: 'turret1', toPin: 'TILT', color: '#3b82f6' },
+      { fromPart: 'stm32_1', fromPin: 'PB0', toPart: 'laser1', toPin: 'TTL', color: '#f59e0b' },
+      { fromPart: 'stm32_1', fromPin: 'PB1', toPart: 'led1', toPin: 'ANODE', color: '#10b981' },
+    ],
+  },
+
   empty_bench: {
     name: 'Boş Laboratuvar Masası',
     parts: [

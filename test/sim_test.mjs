@@ -5,6 +5,7 @@ import { CircuitEngine, getRayOriginLocalY } from '../src/sim/engine.js';
 import { PRESETS } from '../src/sim/presets.js';
 import { CATALOG_LIST } from '../src/sim/catalog.js';
 import { FIRMWARE_TEMPLATES } from '../src/sim/firmware_lib.js';
+import { computeDigitalBoresightViewOffset } from '../src/scene/workbench.js';
 
 console.log(`--- TARAGAY 3D CircuitEngine v4 Testleri (${CATALOG_LIST.length} parça, ${FIRMWARE_TEMPLATES.length} firmware şablonu) ---`);
 
@@ -81,7 +82,16 @@ function castTargets(eng, origin, forward, localRight, localUp, kind) {
       const fwdDist = Math.max(0.2, toT.dot(forward));
       const signedYaw = Math.atan2(toT.dot(localRight), fwdDist) * (180 / Math.PI);
       const signedPitch = Math.atan2(toT.dot(localUp), fwdDist) * (180 / Math.PI);
-      const rec = { _rawDist: fwdDist, detected: true, distance_m: Number((distUnits * 2.2).toFixed(2)), targetId: target.id, isEnemy, targetAngleDeg: signedYaw, targetPitchDeg: signedPitch };
+      let monoDistance_m = null;
+      let monoRawDist = null;
+      let bboxWidthPx = null;
+      if (kind === 'camera') {
+        const fPx = (168 / 2) / Math.tan((48 * Math.PI) / 360);
+        bboxWidthPx = Math.max(4, Math.round((fPx * 0.96) / Math.max(0.5, fwdDist)));
+        monoRawDist = (fPx * 0.96) / bboxWidthPx;
+        monoDistance_m = Number((monoRawDist * 2.2).toFixed(2));
+      }
+      const rec = { _rawDist: fwdDist, detected: true, distance_m: Number((distUnits * 2.2).toFixed(2)), monoDistance_m, monoRawDist, bboxWidthPx, targetId: target.id, isEnemy, targetAngleDeg: signedYaw, targetPitchDeg: signedPitch };
       const better = !best || (rec.isEnemy && !best.isEnemy) || (rec.isEnemy === best.isEnemy && rec._rawDist < best._rawDist);
       if (better) best = rec;
     }
@@ -569,4 +579,51 @@ function castTargets(eng, origin, forward, localRight, localUp, kind) {
   console.log(`[OK] Test 26: Boresight + otonom takip çift telafisiz vuruş (perp=${minPerp.toFixed(4)})`);
 }
 
-console.log(`TÜM v4.1 TESTLERİ BAŞARIYLA GEÇTİ (26/26)!`);
+// 27. Kamera Monoküler Mesafe (LiDAR YOK!) — Lazer kameranın tam üstünde, piksel genişliğinden mesafe ile imha!
+{
+  const eng = new CircuitEngine();
+  eng.raycastCallback = makeReal3DRaycast(eng);
+  eng.loadJSON(PRESETS.camera_mono_digital_bs);
+  assert.equal([...eng.parts.values()].some(p => p.type === 'tf02_pro'), false, 'Bu sahnede LiDAR olmamalı');
+  const b = eng.parts.get('balloon1');
+  b.balloonSway = false;
+  b.pos = [1.5, 0.35, -6.2];
+  b.balloonBasePos = [1.5, 0.35, -6.2];
+
+  let minPerp = 999;
+  for (let i = 0; i < 110; i++) {
+    eng.step(0.025);
+    const lHit = eng.parts.get('laser1').sensorHit;
+    if (lHit && lHit.perp < minPerp) minPerp = lHit.perp;
+  }
+  assert.ok(minPerp < 0.05, `Monoküler kamera ile lazer merkezden vurmalı (perp < 0.05), gelen: ${minPerp.toFixed(4)}`);
+  assert.equal(b.balloonPopped, true, 'LiDARsız monoküler takip balonu patlatmalı');
+  console.log(`[OK] Test 27: LiDARsız Monoküler Kamera takibi (perp=${minPerp.toFixed(4)}, balon imha)`);
+}
+
+// 28. Dijital Boresight setViewOffset (Üstteki lazer noktası PiP ekranının tam ortasına oturmalı!)
+{
+  const pw = 280, ph = 168;
+  const cam = new THREE.PerspectiveCamera(48, pw / ph, 0.15, 60);
+  cam.position.set(0, 1.75, -2.45);
+  cam.lookAt(0, 1.75, -8.45);
+  cam.updateProjectionMatrix();
+
+  // Laser sits ~0.66 units above camera lens, aiming straight ahead at 10m (4.55 units)
+  const aimPt = new THREE.Vector3(0, 1.75 + 0.66, -2.45 - 4.55);
+  const rawNdc = aimPt.clone().project(cam);
+  const rawIx = (rawNdc.x * 0.5 + 0.5) * pw;
+  const rawIy = (-rawNdc.y * 0.5 + 0.5) * ph;
+  assert.ok(Math.abs(rawIy - ph / 2) > 20, `Ham kamerada üstteki lazer merkezden >20px yukarıda olmalı (rawIy=${rawIy.toFixed(1)})`);
+
+  const vo = computeDigitalBoresightViewOffset(pw, ph, rawIx, rawIy, 1.35);
+  cam.setViewOffset(vo.fullW, vo.fullH, vo.ox, vo.oy, pw, ph);
+  const bsNdc = aimPt.clone().project(cam);
+  const bsIx = (bsNdc.x * 0.5 + 0.5) * pw;
+  const bsIy = (-bsNdc.y * 0.5 + 0.5) * ph;
+  const errPx = Math.hypot(bsIx - pw / 2, bsIy - ph / 2);
+  assert.ok(errPx < 1.0, `Dijital Boresight sonrası lazer tam merkezde olmalı (<1px), gelen: ${errPx.toFixed(3)}px`);
+  console.log(`[OK] Test 28: Dijital Boresight setViewOffset (${rawIy.toFixed(1)}px → ${bsIy.toFixed(1)}px, hata=${errPx.toFixed(3)}px)`);
+}
+
+console.log(`TÜM v4.2 TESTLERİ BAŞARIYLA GEÇTİ (28/28)!`);

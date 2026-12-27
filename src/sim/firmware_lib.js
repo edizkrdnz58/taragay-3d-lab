@@ -270,4 +270,46 @@ api.oledPrint([
   alarm ? 'ALARM! < 6m' : 'GUVENLI ALAN'
 ]);`,
   },
+  {
+    id: 'camera_mono_digital_bs',
+    name: 'Kamera Monoküler Mesafe + Paralaks (LiDARsız)',
+    desc: 'Balon piksel genişliğinden mesafe hesaplar (d = f·W/w) ve LiDAR olmadan lazeri tam ortalar.',
+    code: `// OV9782 Monoküler Mesafe + Dijital Boresight (LiDAR YOK!)
+const cam = api.uartRead('RX');
+if (cam && cam.kind === 'camera') {
+  const pan = api.state.panAngle || 0;
+  const tilt = api.state.tiltAngle || 0;
+  const monoM = cam.monoDistance_m || cam.distance_m || 0;
+  const isEnemy = cam.isEnemy !== false;
+  if (cam.detected && isEnemy && monoM > 0.4) {
+    const rawDist = Math.max(0.8, cam.monoRawDist || (monoM / 2.2));
+    const r2d = 180 / Math.PI;
+    const pYaw = -Math.atan2(api.state.laserOffsetX || 0, rawDist) * r2d - (api.state.laserBoresightYaw || 0);
+    const pPitch = -Math.atan2(api.state.laserOffsetY || 0, rawDist) * r2d - (api.state.laserBoresightPitch || 0);
+    const eY = (cam.targetAngleDeg || 0) + pYaw;
+    const eP = (cam.targetPitchDeg || 0) + pPitch;
+    api.turretMove('PA0', 'PA1', Math.max(-95, Math.min(95, pan + eY)), Math.max(-25, Math.min(35, tilt + eP)));
+    const lock = Math.abs(eY) < 6.0 && Math.abs(eP) < 6.0 && monoM <= 16.0;
+    api.digitalWrite('PB0', lock ? 1 : 0);
+    api.digitalWrite('PB1', lock ? 1 : 0);
+    api.oledPrint([
+      'MONO KAMERA + BS',
+      'd(MONO): ' + monoM.toFixed(2) + ' m',
+      'w=' + (cam.bboxWidthPx || 0) + 'px P:' + pan.toFixed(1),
+      lock ? 'KILIT + ATESTE!' : 'TAKIP EDILIYOR'
+    ]);
+    if (api.tick % 45 === 0) {
+      api.serialLog('MONO d=' + monoM.toFixed(2) + 'm w=' + (cam.bboxWidthPx || 0) + 'px eP=' + eP.toFixed(1));
+    }
+  } else {
+    api.digitalWrite('PB0', 0);
+    api.digitalWrite('PB1', 0);
+    api.turretMove('PA0', 'PA1', Math.sin(api.time * 0.5) * 40, -3);
+    api.oledPrint(['MONO KAMERA', cam.detected ? 'DOST! ATES YOK' : 'HEDEF ARANIYOR', 'LiDAR: YOK', '']);
+  }
+} else {
+  api.digitalWrite('PB0', 0);
+  api.oledPrint(['MONO KAMERA', 'VERI YOK', 'OV9782 TX->RX', 'kontrol edin!']);
+}`,
+  },
 ];

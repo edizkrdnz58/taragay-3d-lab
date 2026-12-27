@@ -52,6 +52,7 @@ export class LabUI {
       popFile: document.getElementById('pop-file'),
       btnPip: document.getElementById('btn-pip'),
       btnPipSize: document.getElementById('btn-pip-size'),
+      btnPipBs: document.getElementById('btn-pip-bs'),
       btnDrawer: document.getElementById('btn-drawer'),
       btnFlow: document.getElementById('btn-flow'),
       btnSnap: document.getElementById('btn-snap'),
@@ -158,6 +159,7 @@ export class LabUI {
       this._setCheck(this.el.btnPip, this.wb.showPip);
       this.el.pipHud.classList.toggle('hidden', !this.wb.showPip);
       this.el.btnPipSize.classList.toggle('hidden', !this.wb.showPip);
+      this.el.btnPipBs.classList.toggle('hidden', !this.wb.showPip);
     });
 
     this.el.btnPipSize.addEventListener('click', () => {
@@ -165,7 +167,16 @@ export class LabUI {
       this.wb.pipScale = enlarged ? 1.5 : 1;
       this.el.pipHud.classList.toggle('pip-lg', enlarged);
       this.el.btnPipSize.classList.toggle('pip-lg', enlarged);
+      this.el.btnPipBs.classList.toggle('pip-lg', enlarged);
       this.el.btnPipSize.textContent = enlarged ? '⤡' : '⤢';
+    });
+
+    this.el.btnPipBs.addEventListener('click', () => {
+      this.wb.digitalBoresight = !this.wb.digitalBoresight;
+      this.el.btnPipBs.classList.toggle('active', this.wb.digitalBoresight);
+      this.toast(this.wb.digitalBoresight
+        ? 'Dijital Boresight AÇIK: PiP görüntüsü lazer noktasına ortalandı!'
+        : 'Dijital Boresight kapalı (ham kamera merkezi).');
     });
 
     this.el.btnDrawer.addEventListener('click', () => {

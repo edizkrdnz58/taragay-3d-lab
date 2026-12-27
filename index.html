@@ -18,6 +18,7 @@
         </div>
         <select id="preset-select" class="tool-select" title="Hazır sahne yükle">
           <option value="celikkubbe_ballistic_stacked">İstifli Taret (LiDAR+Lazer+Balistik)</option>
+          <option value="camera_mono_digital_bs">Kamera Monoküler + Dijital BS (LiDARsız)</option>
           <option value="taragay_turret">TARAGAY 2-Eksen Taret</option>
           <option value="celikkubbe_iff_arena">Çelikkubbe Aşama 3 (IFF)</option>
           <option value="lora_wireless_yki">Kablosuz LoRa Telemetri</option>
@@ -130,6 +131,7 @@
         <main id="viewport-wrap">
           <div id="viewport"></div>
           <canvas id="pip-hud" width="280" height="168"></canvas>
+          <button id="btn-pip-bs" class="pip-bs-btn" title="Dijital Boresight: Görüntüyü lazer vuruş noktasına kaydır">◎ Dijital</button>
           <button id="btn-pip-size" class="pip-resize-btn" title="Kamera penceresini büyüt / küçült">⤢</button>
           <div id="drop-overlay">Bileşeni buraya bırak</div>
           <div id="hover-tooltip" class="hidden"></div>
