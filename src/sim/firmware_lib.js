@@ -19,8 +19,8 @@ if (lidar && (lidar.kind === 'lidar' || lidar.kind === 'thermal' || lidar.kind =
     const lx = api.state.laserOffsetX || 0;
     const ly = api.state.laserOffsetY || 0;
     const rad2deg = 180 / Math.PI;
-    const pYaw = -Math.atan2(lx, rawDist) * rad2deg;
-    const pPitch = -Math.atan2(ly, rawDist) * rad2deg;
+    const pYaw = -Math.atan2(lx, rawDist) * rad2deg - (api.state.laserBoresightYaw || 0);
+    const pPitch = -Math.atan2(ly, rawDist) * rad2deg - (api.state.laserBoresightPitch || 0);
 
     const errYaw = (lidar.targetAngleDeg || 0) + pYaw;
     const errPitch = (lidar.targetPitchDeg || 0) + pPitch;
@@ -82,8 +82,8 @@ const tilt = api.state.tiltAngle || 0;
 if (sensor && sensor.detected && (sensor.isEnemy !== false)) {
   const rawDist = Math.max(0.8, sensor.rawDist || 4.5);
   const r2d = 180 / Math.PI;
-  const eY = (sensor.targetAngleDeg || 0) - Math.atan2(api.state.laserOffsetX || 0, rawDist) * r2d;
-  const eP = (sensor.targetPitchDeg || 0) - Math.atan2(api.state.laserOffsetY || 0, rawDist) * r2d;
+  const eY = (sensor.targetAngleDeg || 0) - Math.atan2(api.state.laserOffsetX || 0, rawDist) * r2d - (api.state.laserBoresightYaw || 0);
+  const eP = (sensor.targetPitchDeg || 0) - Math.atan2(api.state.laserOffsetY || 0, rawDist) * r2d - (api.state.laserBoresightPitch || 0);
 
   api.state.iY = Math.max(-15, Math.min(15, (api.state.iY || 0) + eY * dt));
   api.state.iP = Math.max(-10, Math.min(10, (api.state.iP || 0) + eP * dt));
@@ -123,8 +123,8 @@ if (lidar && lidar.detected && (lidar.isEnemy !== false)) {
 
   const lx = api.state.laserOffsetX || 0;
   const ly = api.state.laserOffsetY || 0;
-  const eY = (lidar.targetAngleDeg || 0) - Math.atan2(lx, rawDist) * rad2deg;
-  const eP = (lidar.targetPitchDeg || 0) - Math.atan2(ly, rawDist) * rad2deg + gravPitchDeg;
+  const eY = (lidar.targetAngleDeg || 0) - Math.atan2(lx, rawDist) * rad2deg - (api.state.laserBoresightYaw || 0);
+  const eP = (lidar.targetPitchDeg || 0) - Math.atan2(ly, rawDist) * rad2deg - (api.state.laserBoresightPitch || 0) + gravPitchDeg;
 
   const targetPan = (api.state.panAngle || 0) + eY;
   const targetTilt = (api.state.tiltAngle || 0) + eP;

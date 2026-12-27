@@ -656,8 +656,15 @@ export class Workbench3D {
       if (!pivot || !cv || !tp) continue;
 
       const [lx, ly, lz] = this.engine.getMountLocalPos(p);
+      const [bp, by] = p.mountAngles || [0, 0];
       localVec.set(lx, ly, lz).applyMatrix4(pivot.matrixWorld);
       pivot.getWorldQuaternion(wQuat);
+      if (bp !== 0 || by !== 0) {
+        const bQuat = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler((bp * Math.PI) / 180, (-by * Math.PI) / 180, 0, 'YXZ')
+        );
+        wQuat.multiply(bQuat);
+      }
       cv.group.position.copy(localVec);
       cv.group.quaternion.copy(wQuat);
       p.pos[0] = localVec.x; p.pos[1] = localVec.y; p.pos[2] = localVec.z;
@@ -669,10 +676,12 @@ export class Workbench3D {
         || prev.tier !== (p.mountTier || 0)
         || prev.slot !== p.mountSlot
         || Math.abs((prev.ox || 0) - lx) > 0.005
-        || Math.abs((prev.oy || 0) - ly) > 0.005;
+        || Math.abs((prev.oy || 0) - ly) > 0.005
+        || Math.abs((prev.bp || 0) - bp) > 0.05
+        || Math.abs((prev.by || 0) - by) > 0.05;
       if (changed) {
         this._rebuildWiresForPart(id);
-        this._lastTurretAngles.set(id, { a: tp.angle, t: tp.tiltAngle, tier: p.mountTier || 0, slot: p.mountSlot, ox: lx, oy: ly });
+        this._lastTurretAngles.set(id, { a: tp.angle, t: tp.tiltAngle, tier: p.mountTier || 0, slot: p.mountSlot, ox: lx, oy: ly, bp, by });
       }
     }
   }
@@ -1109,13 +1118,64 @@ export class Workbench3D {
     ctx.lineWidth = inNoFire ? 3 : 1.5;
     ctx.strokeRect(1, 1, pw - 2, ph - 2);
 
-    // Center crosshair
+    // Center optical crosshair (+)
     ctx.strokeStyle = '#22c55e';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(pw / 2 - 12, ph / 2); ctx.lineTo(pw / 2 + 12, ph / 2);
     ctx.moveTo(pw / 2, ph / 2 - 12); ctx.lineTo(pw / 2, ph / 2 + 12);
     ctx.stroke();
+
+    // Live CCIP Impact Point Reticle (◎) for mounted laser / ballistic_launcher on the same turret
+    if (camPart.mountedOn) {
+      const refDistU = lidar?.sensorHit?._rawDist || camPart.sensorHit?._rawDist || (10.0 / 2.2);
+      const effs = [...this.engine.parts.values()].filter(
+        e => e.mountedOn === camPart.mountedOn && (e.type === 'laser_module' || e.type === 'ballistic_launcher')
+      );
+      for (const eff of effs) {
+        const effView = this.partViews.get(eff.id);
+        if (!effView) continue;
+        effView.group.updateMatrixWorld(true);
+        const lOrig = new THREE.Vector3(0, getRayOriginLocalY(eff.type), -0.45).applyMatrix4(effView.group.matrixWorld);
+        const lFwd = new THREE.Vector3(0, 0, -1).transformDirection(effView.group.matrixWorld).normalize();
+        const aimPt = eff.sensorHit?.hitPoint
+          ? new THREE.Vector3(...eff.sensorHit.hitPoint)
+          : lOrig.clone().addScaledVector(lFwd, refDistU);
+        const pNdc = aimPt.project(this.pipCamera);
+        if (pNdc.z < -1 || pNdc.z > 1) continue;
+        const ix = (pNdc.x * 0.5 + 0.5) * pw;
+        const iy = (-pNdc.y * 0.5 + 0.5) * ph;
+        if (ix < -20 || ix > pw + 20 || iy < -20 || iy > ph + 20) continue;
+
+        const isActive = eff.type === 'laser_module' ? eff.laserOn : (this.engine.time - (eff.lastShotTime || -10)) < 0.35;
+        const ccipCol = isActive ? '#ef4444' : '#f59e0b';
+        const distPx = Math.hypot(ix - pw / 2, iy - ph / 2);
+        if (distPx > 6) {
+          ctx.save();
+          ctx.strokeStyle = isActive ? 'rgba(239,68,68,0.65)' : 'rgba(245,158,11,0.55)';
+          ctx.setLineDash([3, 3]);
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(pw / 2, ph / 2);
+          ctx.lineTo(ix, iy);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Double-ring CCIP target marker ◎
+        ctx.strokeStyle = ccipCol;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(ix, iy, 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = ccipCol;
+        ctx.beginPath();
+        ctx.arc(ix, iy, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = 'bold 8.5px Consolas, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(eff.type === 'laser_module' ? 'LZR' : 'ATC', ix + 9, iy + 3);
+      }
+    }
 
     // Circular radar with No-Fire zone
     const rx = pw - 34, ry = 34, rr = 24;

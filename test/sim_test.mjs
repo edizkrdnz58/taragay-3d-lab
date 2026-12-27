@@ -24,8 +24,13 @@ function makeReal3DRaycast(eng) {
       tilt.position.set(0, 1.1, 0);
       tilt.rotation.x = (turret.tiltAngle * Math.PI) / 180;
       const [lx, ly, lz] = eng.getMountLocalPos(part);
+      const [bp, by] = part.mountAngles || [0, 0];
       const anchor = new THREE.Object3D();
       anchor.position.set(lx, ly, lz);
+      if (bp !== 0 || by !== 0) {
+        anchor.rotation.order = 'YXZ';
+        anchor.rotation.set((bp * Math.PI) / 180, (-by * Math.PI) / 180, 0);
+      }
       tilt.add(anchor); pan.add(tilt); base.add(pan);
       base.updateMatrixWorld(true);
       const origin = new THREE.Vector3(0, ry, -0.45).applyMatrix4(anchor.matrixWorld);
@@ -522,4 +527,46 @@ function castTargets(eng, origin, forward, localRight, localUp, kind) {
   console.log(`[OK] Test 24: CAN Bus (rx=42), Logic Shifter, Kondansatör (${eng.parts.get('cap').capVoltage.toFixed(1)}V) & Montaj Plakası`);
 }
 
-console.log(`TÜM v4 TESTLERİ BAŞARIYLA GEÇTİ (24/24)!`);
+// 25. Mekanik Boresight Sıfırlama (Kameranın üstüne takılı lazeri 10m'de kameraya sıfırla!)
+{
+  const eng = new CircuitEngine();
+  eng.loadJSON(PRESETS.taragay_turret);
+  eng.mountPart('laser1', 'turret1', 'left'); // Stack laser on top of cam1!
+  eng.zeroBoresightToReference('laser1', 'cam1', 10.0);
+  const cam = eng.parts.get('cam1');
+  const laser = eng.parts.get('laser1');
+  assert.ok(laser.mountAngles[0] < -5.0, `Üstteki lazer aşağı eğilmeli (pitch=${laser.mountAngles[0]}°)`);
+  // Compare 3D ray positions at 10m (d = 10/2.2 units ahead)
+  const dU = 10.0 / 2.2;
+  const rCam = eng._getWorldRayForPart(cam, 'camera');
+  const rLas = eng._getWorldRayForPart(laser, 'laser');
+  const pCam = rCam.origin.map((v, i) => v + rCam.forward[i] * dU);
+  const pLas = rLas.origin.map((v, i) => v + rLas.forward[i] * dU);
+  const err = Math.hypot(pCam[0] - pLas[0], pCam[1] - pLas[1], pCam[2] - pLas[2]);
+  assert.ok(err < 0.02, `10m sıfırlama noktasında kamera ve lazer ışınları kesişmeli (err=${err.toFixed(4)})`);
+  console.log(`[OK] Test 25: Boresight sıfırlama (pitch=${laser.mountAngles[0]}°, 10m sapma=${err.toFixed(4)} birim)`);
+}
+
+// 26. Otonom Takip + Mekanik Boresight Birlikte (6m hedefte çift telafi OLMAMALI!)
+{
+  const eng = new CircuitEngine();
+  eng.raycastCallback = makeReal3DRaycast(eng);
+  eng.loadJSON(PRESETS.taragay_turret);
+  eng.zeroBoresightToReference('laser1', 'lidar1', 10.0); // Zero laser at 10m
+  const b = eng.parts.get('balloon1');
+  b.balloonSway = false;
+  b.pos = [1.1, 0.25, -4.7]; // ~6m away (different from 10m zero!)
+  b.balloonBasePos = [1.1, 0.25, -4.7];
+
+  let minPerp = 999;
+  for (let i = 0; i < 110; i++) {
+    eng.step(0.025);
+    const lHit = eng.parts.get('laser1').sensorHit;
+    if (lHit && lHit.perp < minPerp) minPerp = lHit.perp;
+  }
+  assert.ok(minPerp < 0.05, `Boresight açıkken çift telafi olmamalı (perp < 0.05), gelen: ${minPerp.toFixed(4)}`);
+  assert.equal(b.balloonPopped, true, 'Balon tam merkezden vurulup patlamalı');
+  console.log(`[OK] Test 26: Boresight + otonom takip çift telafisiz vuruş (perp=${minPerp.toFixed(4)})`);
+}
+
+console.log(`TÜM v4.1 TESTLERİ BAŞARIYLA GEÇTİ (26/26)!`);

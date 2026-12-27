@@ -165,6 +165,7 @@ export class CircuitEngine {
       mountSlot: extra.mountSlot ?? null,
       mountTier: extra.mountTier ?? 0,
       mountOffset: Array.isArray(extra.mountOffset) ? [...extra.mountOffset] : [0, 0, 0],
+      mountAngles: Array.isArray(extra.mountAngles) ? [...extra.mountAngles] : [0, 0], // [pitchDeg, yawDeg]
       noFireMin: extra.noFireMin ?? -15,
       noFireMax: extra.noFireMax ?? 15,
       noSlewMin: extra.noSlewMin ?? -110,
@@ -276,6 +277,7 @@ export class CircuitEngine {
     child.mountSlot = null;
     child.mountTier = 0;
     child.mountOffset = [0, 0, 0];
+    child.mountAngles = [0, 0];
     // Land cleanly on bench beside turret so nothing floats or overlaps
     if (turret) {
       const slotX = TURRET_SLOTS[oldSlot] ?? 0;
@@ -302,6 +304,41 @@ export class CircuitEngine {
     }
     if ((part.mountTier || 0) > 0) y += RISER_HEIGHT * 0.12;
     return [slotX + ox, y + oy, oz];
+  }
+
+  // Mechanically zeros a mounted module's ray onto a reference module on the same turret at rangeMeters
+  zeroBoresightToReference(partId, refPartId, rangeMeters = 10.0) {
+    const part = this.parts.get(partId);
+    const ref = this.parts.get(refPartId);
+    if (!part || !ref || !part.mountedOn || part.mountedOn !== ref.mountedOn) return false;
+    const [px, py, pz] = this.getMountLocalPos(part);
+    const [rx, ry, rz] = this.getMountLocalPos(ref);
+    const partRy = getRayOriginLocalY(part.type);
+    const refRy = getRayOriginLocalY(ref.type);
+    const dU = Math.max(0.5, rangeMeters / 2.2);
+    // Exact target point along reference optical axis (relative to part base pivot)
+    const tx = rx - px;
+    const ty = (ry + refRy) - py;
+    const tz = (rz - 0.45 - dU) - pz; // negative Z forward
+    const rad2deg = 180 / Math.PI;
+    const clamp = (v) => Math.max(-12, Math.min(12, Number(v.toFixed(2))));
+
+    // Iterate twice to account for rotated muzzle offset [0, partRy, -0.45] around module pivot
+    let pitchDeg = 0;
+    let yawDeg = 0;
+    for (let i = 0; i < 3; i++) {
+      const bp = (pitchDeg * Math.PI) / 180;
+      const by = (-yawDeg * Math.PI) / 180;
+      const my0 = partRy * Math.cos(bp) - (-0.45) * Math.sin(bp);
+      const mz0 = partRy * Math.sin(bp) + (-0.45) * Math.cos(bp);
+      const mx = mz0 * Math.sin(by);
+      const mz = mz0 * Math.cos(by);
+      const fwdDist = Math.max(0.2, -(tz - mz));
+      pitchDeg = clamp(Math.atan2(ty - my0, fwdDist) * rad2deg);
+      yawDeg = clamp(Math.atan2(tx - mx, fwdDist) * rad2deg);
+    }
+    part.mountAngles = [pitchDeg, yawDeg];
+    return true;
   }
 
   removePart(id) {
@@ -435,6 +472,7 @@ export class CircuitEngine {
         mountSlot: p.mountSlot,
         mountTier: p.mountTier,
         mountOffset: p.mountOffset,
+        mountAngles: p.mountAngles,
         noFireMin: p.noFireMin,
         noFireMax: p.noFireMax,
         noSlewMin: p.noSlewMin,
@@ -813,12 +851,18 @@ export class CircuitEngine {
     const turret = this.parts.get(part.mountedOn);
     if (!turret) return { origin: [...part.pos], forward: [0, 0, -1] };
     const [lx, ly, lz] = this.getMountLocalPos(part);
-    const pt = [lx, ly + ry, lz - 0.45];
     const tiltRad = (turret.tiltAngle * Math.PI) / 180;
     const panRad = (-turret.angle * Math.PI) / 180;
     const baseRad = turret.rotY || 0;
     const rotX = (v, a) => [v[0], v[1] * Math.cos(a) - v[2] * Math.sin(a), v[1] * Math.sin(a) + v[2] * Math.cos(a)];
     const rotY = (v, a) => [v[0] * Math.cos(a) + v[2] * Math.sin(a), v[1], -v[0] * Math.sin(a) + v[2] * Math.cos(a)];
+    // Local mechanical boresight Euler('YXZ'): rotX(pitch) then rotY(-yaw) matching Three.js
+    const [bPitchDeg, bYawDeg] = part.mountAngles || [0, 0];
+    const bPitchRad = (bPitchDeg * Math.PI) / 180;
+    const bYawRad = (-bYawDeg * Math.PI) / 180;
+    // Rotate muzzle offset [0, ry, -0.45] around module origin [lx, ly, lz] by local boresight
+    const localMuzzle = rotY(rotX([0, ry, -0.45], bPitchRad), bYawRad);
+    const pt = [lx + localMuzzle[0], ly + localMuzzle[1], lz + localMuzzle[2]];
     // Tilt around X, add tiltPivot offset (0,1.1,0), pan around Y, add panPivot (0,0.22,0), base rotY + pos
     const p1 = rotX(pt, tiltRad);
     p1[1] += 1.1;
@@ -826,7 +870,8 @@ export class CircuitEngine {
     p2[1] += 0.22;
     const p3 = rotY(p2, baseRad);
     const origin = [turret.pos[0] + p3[0], turret.pos[1] + p3[1], turret.pos[2] + p3[2]];
-    const f1 = rotX([0, 0, -1], tiltRad);
+    const f0 = rotY(rotX([0, 0, -1], bPitchRad), bYawRad);
+    const f1 = rotX(f0, tiltRad);
     const f2 = rotY(f1, panRad);
     const forward = rotY(f2, baseRad);
     return { origin, forward };
@@ -1096,10 +1141,15 @@ export class CircuitEngine {
         p.userState.laserOffsetX = Number((lx - sx).toFixed(4));
         p.userState.laserOffsetY = Number(((ly + getRayOriginLocalY(myLaser.type)) - (sy + getRayOriginLocalY(rxSensor.type))).toFixed(4));
         p.userState.laserOffsetZ = Number((lz - sz).toFixed(4));
+        const [bp, by] = myLaser.mountAngles || [0, 0];
+        p.userState.laserBoresightPitch = bp;
+        p.userState.laserBoresightYaw = by;
       } else {
         p.userState.laserOffsetX = 0;
         p.userState.laserOffsetY = 0;
         p.userState.laserOffsetZ = 0;
+        p.userState.laserBoresightPitch = 0;
+        p.userState.laserBoresightYaw = 0;
       }
 
       const fn = this._mcuFuncs.get(p.id);

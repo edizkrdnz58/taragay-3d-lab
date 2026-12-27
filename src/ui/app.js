@@ -604,6 +604,17 @@ export class LabUI {
                 <input type="range" id="off-z" min="-0.4" max="0.4" step="0.02" value="${part.mountOffset[2]}" title="Z Ofset" />
               </div>
             </div>
+            <div class="slider-wrap" style="margin-top:6px;">
+              <label><span>Boresight Pitch / Yaw (°)</span><b id="bs-lbl">${(part.mountAngles?.[0] || 0).toFixed(1)}°, ${(part.mountAngles?.[1] || 0).toFixed(1)}°</b></label>
+              <div class="ctrl-row">
+                <input type="range" id="bs-p" min="-12" max="12" step="0.2" value="${part.mountAngles?.[0] || 0}" title="Boresight Pitch" />
+                <input type="range" id="bs-y" min="-12" max="12" step="0.2" value="${part.mountAngles?.[1] || 0}" title="Boresight Yaw" />
+              </div>
+            </div>
+            <div class="ctrl-row">
+              <button class="ctrl-btn" id="btn-bs-zero" title="Kameraya veya LiDAR'a 10 m'de sıfırla">🎯 Kameraya Sıfırla (10m)</button>
+              <button class="ctrl-btn" id="btn-bs-rst" style="flex:0 0 auto;">↺ 0°</button>
+            </div>
           ` : `<div style="font-size:10px;color:#94a3b8;">Bir yuvaya tıkla: mevcut parçaların <b>üstüne</b> eklenir (hiçbiri silinmez!).</div>`}
         `;
         mSec.querySelectorAll('button[data-slot]').forEach(btn => {
@@ -642,6 +653,33 @@ export class LabUI {
             });
           };
           bindOff('#off-x', 0); bindOff('#off-y', 1); bindOff('#off-z', 2);
+          const bindBs = (id, idx) => {
+            mSec.querySelector(id).addEventListener('input', (e) => {
+              if (!part.mountAngles) part.mountAngles = [0, 0];
+              part.mountAngles[idx] = Number(e.target.value);
+              mSec.querySelector('#bs-lbl').textContent = `${part.mountAngles[0].toFixed(1)}°, ${part.mountAngles[1].toFixed(1)}°`;
+              this.wb._syncMountedParts(true);
+            });
+          };
+          bindBs('#bs-p', 0); bindBs('#bs-y', 1);
+          mSec.querySelector('#btn-bs-zero').addEventListener('click', () => {
+            const ref = [...this.engine.parts.values()].find(
+              x => x.mountedOn === part.mountedOn && x.id !== part.id && (x.type === 'ov9782_cam' || x.type === 'tf02_pro')
+            );
+            if (!ref) {
+              this.toast('Aynı tarette referans kamera veya LiDAR bulunamadı.');
+              return;
+            }
+            this.engine.zeroBoresightToReference(part.id, ref.id, 10.0);
+            this.wb._syncMountedParts(true);
+            this.toast(`${part.id} → ${ref.id} (10m) sıfırlandı: ${part.mountAngles[0]}°, ${part.mountAngles[1]}°`);
+            this.renderInspector(part.id);
+          });
+          mSec.querySelector('#btn-bs-rst').addEventListener('click', () => {
+            part.mountAngles = [0, 0];
+            this.wb._syncMountedParts(true);
+            this.renderInspector(part.id);
+          });
         }
         body.appendChild(mSec);
       }

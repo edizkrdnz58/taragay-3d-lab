@@ -45,8 +45,8 @@ if (lidar && lidar.kind === 'lidar') {
     const lx = api.state.laserOffsetX || 0;
     const ly = api.state.laserOffsetY || 0;
     const rad2deg = 180 / Math.PI;
-    const pYaw = -Math.atan2(lx, rawDist) * rad2deg;
-    const pPitch = -Math.atan2(ly, rawDist) * rad2deg;
+    const pYaw = -Math.atan2(lx, rawDist) * rad2deg - (api.state.laserBoresightYaw || 0);
+    const pPitch = -Math.atan2(ly, rawDist) * rad2deg - (api.state.laserBoresightPitch || 0);
 
     const errYaw = (lidar.targetAngleDeg || 0) + pYaw;
     const errPitch = (lidar.targetPitchDeg || 0) + pPitch;
@@ -744,8 +744,8 @@ if (cam && (cam.kind === 'camera' || cam.kind === 'lidar' || cam.kind === 'therm
   if (cam.detected && isEnemy) {
     const rawDist = Math.max(0.8, cam.rawDist || 4.5);
     const r2d = 180 / Math.PI;
-    const eY = (cam.targetAngleDeg || 0) - Math.atan2(api.state.laserOffsetX || 0, rawDist) * r2d;
-    const eP = (cam.targetPitchDeg || 0) - Math.atan2(api.state.laserOffsetY || 0, rawDist) * r2d;
+    const eY = (cam.targetAngleDeg || 0) - Math.atan2(api.state.laserOffsetX || 0, rawDist) * r2d - (api.state.laserBoresightYaw || 0);
+    const eP = (cam.targetPitchDeg || 0) - Math.atan2(api.state.laserOffsetY || 0, rawDist) * r2d - (api.state.laserBoresightPitch || 0);
     api.turretMove('PA0', 'PA1', (api.state.panAngle || 0) + eY, (api.state.tiltAngle || 0) + eP);
     const lock = Math.abs(eY) < 6 && Math.abs(eP) < 6;
     api.digitalWrite('PB0', lock ? 1 : 0);
@@ -821,8 +821,8 @@ const lidar = api.uartRead('RX');
 if (lidar && lidar.detected && (lidar.isEnemy !== false)) {
   const rd = Math.max(0.8, lidar.rawDist || 4.5);
   const r2d = 180 / Math.PI;
-  const eY = (lidar.targetAngleDeg || 0) - Math.atan2(api.state.laserOffsetX || 0, rd) * r2d;
-  const eP = (lidar.targetPitchDeg || 0) - Math.atan2(api.state.laserOffsetY || 0, rd) * r2d;
+  const eY = (lidar.targetAngleDeg || 0) - Math.atan2(api.state.laserOffsetX || 0, rd) * r2d - (api.state.laserBoresightYaw || 0);
+  const eP = (lidar.targetPitchDeg || 0) - Math.atan2(api.state.laserOffsetY || 0, rd) * r2d - (api.state.laserBoresightPitch || 0);
   api.turretMove('PA0', 'PA1', (api.state.panAngle || 0) + eY, (api.state.tiltAngle || 0) + eP);
   api.digitalWrite('PB0', Math.abs(eY) < 5 && Math.abs(eP) < 5 ? 1 : 0);
 }`,
