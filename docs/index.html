@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TARAGAY 3D Donanım &amp; Devre Laboratuvarı v4</title>
+  <script type="module" crossorigin src="./assets/index-B8lFdzWQ.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-DpzQf-a4.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-BPvZDK1q.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <!-- Sol Bölge: Panel, Marka, Sahne -->
+      <div class="tb-zone">
+        <button id="btn-toggle-left" class="icon-btn" title="Bileşen Kütüphanesini Aç/Kapat">◀</button>
+        <div class="brand">
+          <div class="brand-badge">3D</div>
+          <div class="brand-title">TARAGAY <span>v4</span></div>
+        </div>
+        <select id="preset-select" class="tool-select" title="Hazır sahne yükle">
+          <option value="celikkubbe_ballistic_stacked">İstifli Taret (LiDAR+Lazer+Balistik)</option>
+          <option value="taragay_turret">TARAGAY 2-Eksen Taret</option>
+          <option value="celikkubbe_iff_arena">Çelikkubbe Aşama 3 (IFF)</option>
+          <option value="lora_wireless_yki">Kablosuz LoRa Telemetri</option>
+          <option value="mosfet_breadboard_lab">Breadboard + MOSFET + Diyot</option>
+          <option value="esp32_sensor_lab">ESP32 Sensör &amp; Röle</option>
+          <option value="rpi5_vision_servo">RPi 5 + Kamera + Servo</option>
+          <option value="empty_bench">Boş Masa</option>
+        </select>
+      </div>
+
+      <!-- Orta Bölge: Simülasyon & Düzenleme Modları -->
+      <div class="tb-zone tb-center">
+        <div class="toolbar-group">
+          <button id="btn-run" class="tool-btn primary active" title="Simülasyonu Çalıştır / Duraklat">
+            <span class="dot"></span><span id="run-label">Çalışıyor</span>
+          </button>
+          <button id="btn-reset-sim" class="tool-btn" title="Sıfırla">↻</button>
+          <button id="btn-undo" class="tool-btn" title="Geri Al (Ctrl+Z)">↶</button>
+        </div>
+
+        <div class="toolbar-group" id="mode-group">
+          <button class="tool-btn mode-btn active" data-mode="move" title="Taşı (Shift: Y)">✥ Taşı</button>
+          <button class="tool-btn mode-btn" data-mode="wire" title="Pin → Pin kablo bağla">〰 Kablo</button>
+          <button class="tool-btn mode-btn" data-mode="rotate" title="45° döndür (R)">⟳</button>
+          <button class="tool-btn mode-btn danger" data-mode="delete" title="Sil (Delete)">✕</button>
+        </div>
+
+        <div class="popover-anchor">
+          <button id="btn-wire-color" class="tool-btn color-pill" title="Kablo rengi">
+            <span id="active-color-dot" class="swatch-mini auto">A</span>
+          </button>
+          <div id="pop-color" class="popover hidden">
+            <div class="pop-title">Kablo Rengi</div>
+            <div class="swatch-row">
+              <button class="swatch swatch-auto active" data-color="auto" title="Otomatik (Pin rolüne göre)">A</button>
+              <button class="swatch" data-color="#ef4444" style="background:#ef4444" title="Kırmızı (+V)"></button>
+              <button class="swatch" data-color="#1e293b" style="background:#1e293b; border-color:#64748b" title="Siyah (GND)"></button>
+              <button class="swatch" data-color="#f59e0b" style="background:#f59e0b" title="Sarı (TX/Sinyal)"></button>
+              <button class="swatch" data-color="#3b82f6" style="background:#3b82f6" title="Mavi (RX/SCL)"></button>
+              <button class="swatch" data-color="#10b981" style="background:#10b981" title="Yeşil (SDA/PWM)"></button>
+              <button class="swatch" data-color="#a855f7" style="background:#a855f7" title="Mor (PAN/TILT)"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sağ Bölge: Görünüm & Dosya Popover Menüleri -->
+      <div class="tb-zone">
+        <div class="popover-anchor">
+          <button id="btn-menu-view" class="tool-btn">Görünüm ▾</button>
+          <div id="pop-view" class="popover pop-right hidden">
+            <div class="pop-title">Görünüm Seçenekleri</div>
+            <button id="btn-pip" class="pop-item active"><span>📷 YKİ Kamera PiP</span><span class="chk">✓</span></button>
+            <button id="btn-drawer" class="pop-item"><span>📊 Osiloskop &amp; Multimetre</span><span class="chk"></span></button>
+            <button id="btn-flow" class="pop-item active"><span>⚡ Akım Akışı Boncukları</span><span class="chk">✓</span></button>
+            <button id="btn-snap" class="pop-item"><span>⊞ Grid Snap (0.25)</span><span class="chk"></span></button>
+            <button id="btn-audio" class="pop-item"><span>🔇 Buzzer Sesi</span><span class="chk"></span></button>
+            <div class="pop-sep"></div>
+            <div class="pop-title">Kamera Açıları</div>
+            <div class="cam-grid">
+              <button class="cam-btn" data-cam="overview">Genel</button>
+              <button class="cam-btn" data-cam="bench">Tezgah</button>
+              <button class="cam-btn" data-cam="turret">Taret</button>
+              <button class="cam-btn" data-cam="range">Parkur</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="popover-anchor">
+          <button id="btn-menu-file" class="tool-btn">Dosya ▾</button>
+          <div id="pop-file" class="popover pop-right hidden">
+            <div class="pop-title">Proje &amp; Çıktı</div>
+            <button id="btn-save-json" class="pop-item"><span>⤓ JSON Kaydet</span></button>
+            <button id="btn-load-json" class="pop-item"><span>⤒ JSON Yükle</span></button>
+            <button id="btn-report" class="pop-item"><span>📄 BOM + Netlist Raporu</span></button>
+            <div class="pop-sep"></div>
+            <button id="btn-dup" class="pop-item"><span>⧉ Seçiliyi Çoğalt (Ctrl+D)</span></button>
+            <button id="btn-clear-all" class="pop-item danger"><span>🗑 Masayı Temizle</span></button>
+          </div>
+        </div>
+
+        <input id="file-load-json" type="file" accept=".json" hidden />
+        <button id="btn-toggle-right" class="icon-btn" title="Denetleyici Paneli">▶</button>
+      </div>
+    </header>
+
+    <div id="workspace">
+      <aside id="left-panel">
+        <div class="panel-header">
+          <span>Bileşen Kütüphanesi</span>
+          <span id="catalog-count" class="badge">48</span>
+        </div>
+        <div class="search-wrap">
+          <input id="part-search" type="text" placeholder="Ara: Jetson, LoRa, LiPo, Termal..." />
+        </div>
+        <div id="category-tabs" class="cat-tabs">
+          <button class="cat-tab active" data-cat="all">Tümü</button>
+          <button class="cat-tab" data-cat="mcu">Kartlar</button>
+          <button class="cat-tab" data-cat="sensor">Sensör</button>
+          <button class="cat-tab" data-cat="actuator">Aktüatör</button>
+          <button class="cat-tab" data-cat="power">Güç</button>
+          <button class="cat-tab" data-cat="comms">Haberleşme</button>
+          <button class="cat-tab" data-cat="passive">Pasif/Yapı</button>
+          <button class="cat-tab" data-cat="io">Ekran/Test</button>
+        </div>
+        <div id="part-list" class="part-list"></div>
+      </aside>
+
+      <div id="center-col">
+        <main id="viewport-wrap">
+          <div id="viewport"></div>
+          <canvas id="pip-hud" width="280" height="168"></canvas>
+          <button id="btn-pip-size" class="pip-resize-btn" title="Kamera penceresini büyüt / küçült">⤢</button>
+          <div id="drop-overlay">Bileşeni buraya bırak</div>
+          <div id="hover-tooltip" class="hidden"></div>
+          <div id="hud-corner">
+            <span id="hud-mode">Taşı</span> · <span id="hud-parts">0 parça</span> · <span id="hud-wiring">0 kablo</span>
+          </div>
+          <div id="fault-banner" class="hidden"></div>
+        </main>
+
+        <section id="bottom-drawer" class="collapsed">
+          <div class="scope-box">
+            <div class="drawer-hdr">
+              <span><b>Osiloskop (2 Kanal)</b></span>
+              <div class="probe-selects">
+                <span class="ch-tag ch1">CH1</span>
+                <select id="scope-ch1" class="mini-select"></select>
+                <span class="ch-tag ch2">CH2</span>
+                <select id="scope-ch2" class="mini-select"></select>
+              </div>
+            </div>
+            <canvas id="scope-canvas" width="640" height="122"></canvas>
+          </div>
+          <div class="dmm-box">
+            <div class="drawer-hdr"><b>Dijital Multimetre</b></div>
+            <div class="dmm-readout" id="dmm-value">0.00 V</div>
+            <div class="dmm-probes">
+              <label>Prob + <select id="dmm-pos" class="mini-select"></select></label>
+              <label>Prob − <select id="dmm-neg" class="mini-select"></select></label>
+            </div>
+            <div class="dmm-pwr" id="dmm-pwr">Toplam: 0.00 A · 0.0 W</div>
+          </div>
+        </section>
+      </div>
+
+      <aside id="right-panel">
+        <div class="panel-header">
+          <span id="insp-title">Denetleyici</span>
+          <span id="insp-status" class="status-pill neutral">Seçim Yok</span>
+        </div>
+        <div id="insp-tabs" class="insp-tabs hidden">
+          <button class="insp-tab active" data-tab="control">Kontrol</button>
+          <button class="insp-tab" data-tab="pins">Pinler</button>
+          <button class="insp-tab" data-tab="code" id="tab-btn-code">Kod</button>
+        </div>
+        <div id="insp-body" class="insp-body"></div>
+      </aside>
+    </div>
+
+    <footer id="statusbar">
+      <div class="status-left">
+        <span id="sb-power">Güç: —</span>
+        <span class="sep">|</span>
+        <span id="sb-draw">0.00 A · 0.0 W</span>
+        <span class="sep">|</span>
+        <span id="sb-faults">Arıza: 0</span>
+        <span class="sep">|</span>
+        <span id="sb-nets">Net: 0</span>
+      </div>
+      <div class="status-right">
+        <span id="sb-fps">FPS: —</span>
+        <span class="sep">|</span>
+        <span id="sb-toast">Hazır</span>
+      </div>
+    </footer>
+  </div>
+
+</body>
+</html>
