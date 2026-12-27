@@ -951,6 +951,68 @@ export class LabUI {
       return sec;
     }
 
+    // ---- Fritzing Classic Pack Controls ----
+    if (part.type === 'dht22_sensor') {
+      sec.innerHTML = `
+        <h4>Ortam Değerleri (DHT22)</h4>
+        <div class="slider-wrap"><label><span>Sıcaklık</span><b id="dht-t">${part.tempC.toFixed(1)} °C</b></label><input type="range" id="dht-tr" min="-10" max="60" step="0.5" value="${part.tempC}" /></div>
+        <div class="slider-wrap"><label><span>Nem</span><b id="dht-h">%${Math.round(part.humidity)}</b></label><input type="range" id="dht-hr" min="5" max="98" value="${part.humidity}" /></div>
+      `;
+      sec.querySelector('#dht-tr').addEventListener('input', (e) => { part.tempC = Number(e.target.value); sec.querySelector('#dht-t').textContent = `${part.tempC.toFixed(1)} °C`; });
+      sec.querySelector('#dht-hr').addEventListener('input', (e) => { part.humidity = Number(e.target.value); sec.querySelector('#dht-h').textContent = `%${Math.round(part.humidity)}`; });
+      return sec;
+    }
+    if (part.type === 'pir_hcsr501') {
+      sec.innerHTML = `<h4>PIR Hareket Algılayıcı</h4><div class="ctrl-row"><button class="ctrl-btn ${part.pirTriggered ? 'active-manual' : ''}" id="act-pir">${part.pirTriggered ? 'Hareketi Durdur' : 'Hareket Tetikle'}</button></div>`;
+      sec.querySelector('#act-pir').addEventListener('click', () => { part.pirTriggered = !part.pirTriggered; this.renderInspector(part.id); });
+      return sec;
+    }
+    if (part.type === 'ldr_photoresistor') {
+      sec.innerHTML = `<h4>Işık Şiddeti (LDR)</h4><div class="slider-wrap"><label><span>Parlaklık</span><b id="ldr-l">%${Math.round(part.lightLevel * 100)}</b></label><input type="range" id="ldr-r" min="0" max="100" value="${Math.round(part.lightLevel * 100)}" /></div>`;
+      sec.querySelector('#ldr-r').addEventListener('input', (e) => { part.lightLevel = Number(e.target.value) / 100; sec.querySelector('#ldr-l').textContent = `%${e.target.value}`; });
+      return sec;
+    }
+    if (part.type === 'mq2_gas') {
+      sec.innerHTML = `<h4>Gaz / Duman Seviyesi</h4><div class="slider-wrap"><label><span>Konsantrasyon</span><b id="mq-l">${Math.round(part.gasPpm)} ppm</b></label><input type="range" id="mq-r" min="50" max="1000" step="10" value="${part.gasPpm}" /></div>`;
+      sec.querySelector('#mq-r').addEventListener('input', (e) => { part.gasPpm = Number(e.target.value); sec.querySelector('#mq-l').textContent = `${e.target.value} ppm`; });
+      return sec;
+    }
+    if (part.type === 'solar_panel') {
+      sec.innerHTML = `<h4>Güneş Paneli (6V)</h4><div class="slider-wrap"><label><span>Güneş Işığı</span><b id="sol-l">%${Math.round(part.sunLevel * 100)} (${(6 * part.sunLevel).toFixed(1)}V)</b></label><input type="range" id="sol-r" min="0" max="100" value="${Math.round(part.sunLevel * 100)}" /></div>`;
+      sec.querySelector('#sol-r').addEventListener('input', (e) => { part.sunLevel = Number(e.target.value) / 100; sec.querySelector('#sol-l').textContent = `%${e.target.value} (${(6 * part.sunLevel).toFixed(1)}V)`; });
+      return sec;
+    }
+    if (part.type === 'battery_9v') {
+      sec.innerHTML = `<h4>9V Pil</h4><div class="kv-row"><span>Şarj</span><b>%${part.soc.toFixed(1)}</b></div><div class="ctrl-row"><button class="ctrl-btn success" id="btn-chg9">Yenile (%100)</button><button class="ctrl-btn ${part.psuOn ? 'danger' : 'success'}" id="act-p9">${part.psuOn ? 'Kapat' : 'Aç'}</button></div>`;
+      sec.querySelector('#btn-chg9').addEventListener('click', () => { part.soc = 100; this.renderInspector(part.id); });
+      sec.querySelector('#act-p9').addEventListener('click', () => { part.psuOn = !part.psuOn; this.renderInspector(part.id); });
+      return sec;
+    }
+    if (part.type === 'slide_switch') {
+      sec.innerHTML = `<h4>Sürgülü Anahtar (SPDT)</h4><div class="ctrl-row"><button class="ctrl-btn ${(part.slidePos || 0) === 0 ? 'active-manual' : ''}" id="sw-a">COM ↔ A</button><button class="ctrl-btn ${(part.slidePos || 0) === 1 ? 'active-manual' : ''}" id="sw-b">COM ↔ B</button></div>`;
+      sec.querySelector('#sw-a').addEventListener('click', () => { part.slidePos = 0; this.renderInspector(part.id); });
+      sec.querySelector('#sw-b').addEventListener('click', () => { part.slidePos = 1; this.renderInspector(part.id); });
+      return sec;
+    }
+    if (part.type === 'dip_switch_4') {
+      sec.innerHTML = `<h4>4-Kanal DIP Switch</h4><div class="ctrl-row">${[0, 1, 2, 3].map(i => `<button class="ctrl-btn ${part.dipStates?.[i] ? 'success' : ''}" data-dip="${i}">SW${i + 1}: ${part.dipStates?.[i] ? 'ON' : 'OFF'}</button>`).join('')}</div>`;
+      sec.querySelectorAll('button[data-dip]').forEach(b => b.addEventListener('click', () => { const i = Number(b.dataset.dip); part.dipStates[i] = !part.dipStates[i]; this.renderInspector(part.id); }));
+      return sec;
+    }
+    if (part.type === 'joystick_ky023') {
+      sec.innerHTML = `
+        <h4>KY-023 Joystick</h4>
+        <div class="slider-wrap"><label><span>X Ekseni</span><b id="jx-l">%${Math.round(part.joyX * 100)}</b></label><input type="range" id="jx-r" min="0" max="100" value="${Math.round(part.joyX * 100)}" /></div>
+        <div class="slider-wrap"><label><span>Y Ekseni</span><b id="jy-l">%${Math.round(part.joyY * 100)}</b></label><input type="range" id="jy-r" min="0" max="100" value="${Math.round(part.joyY * 100)}" /></div>
+        <div class="ctrl-row"><button class="ctrl-btn ${part.joyPressed ? 'active-manual' : ''}" id="act-jsw">${part.joyPressed ? 'SW: Basılı' : 'SW Bas'}</button><button class="ctrl-btn" id="act-jc">Ortala</button></div>
+      `;
+      sec.querySelector('#jx-r').addEventListener('input', (e) => { part.joyX = Number(e.target.value) / 100; sec.querySelector('#jx-l').textContent = `%${e.target.value}`; });
+      sec.querySelector('#jy-r').addEventListener('input', (e) => { part.joyY = Number(e.target.value) / 100; sec.querySelector('#jy-l').textContent = `%${e.target.value}`; });
+      sec.querySelector('#act-jsw').addEventListener('click', () => { part.joyPressed = !part.joyPressed; this.renderInspector(part.id); });
+      sec.querySelector('#act-jc').addEventListener('click', () => { part.joyX = 0.5; part.joyY = 0.5; this.renderInspector(part.id); });
+      return sec;
+    }
+
     return null;
   }
 
@@ -992,6 +1054,17 @@ export class LabUI {
       else if (part.type === 'cooling_fan') liveEl.textContent = `${Math.round(part.fanRpm)} RPM`;
       else if (part.type === 'led_bar_10') liveEl.textContent = `${part.barLevel}/10`;
       else if (part.type === 'capacitor_1000u') liveEl.textContent = `${part.capVoltage.toFixed(1)} V`;
+      else if (part.type === 'dht22_sensor') liveEl.textContent = `${part.tempC.toFixed(1)}°C / %${Math.round(part.humidity)}`;
+      else if (part.type === 'pir_hcsr501') liveEl.textContent = part.pirTriggered ? 'HAREKET!' : 'Sakin';
+      else if (part.type === 'ldr_photoresistor') liveEl.textContent = `Işık %${Math.round(part.lightLevel * 100)}`;
+      else if (part.type === 'mq2_gas') liveEl.textContent = `${Math.round(part.gasPpm)} ppm${part.gasPpm > 400 ? ' [ALARM]' : ''}`;
+      else if (part.type === 'solar_panel') liveEl.textContent = `${(6 * part.sunLevel).toFixed(1)} V (%${Math.round(part.sunLevel * 100)})`;
+      else if (part.type === 'battery_9v') liveEl.textContent = `${(7.4 + (part.soc / 100) * 1.6).toFixed(1)} V (%${Math.round(part.soc)})`;
+      else if (part.type === 'dc_motor') liveEl.textContent = `${Math.round(part.motorRpm)} RPM (${part.motorDir > 0 ? 'İLERİ' : 'GERİ'})`;
+      else if (part.type === 'solenoid_valve') liveEl.textContent = part.solenoidExtended ? 'İTİLDİ (AÇIK)' : 'GERİDE';
+      else if (part.type === 'npn_2n2222') liveEl.textContent = part.npnOn ? 'İLETİMDE' : 'KESİMDE';
+      else if (part.type === 'seven_seg') liveEl.textContent = part.powered ? `Rakam: ${part.segDigit}` : 'KAPALI';
+      else if (part.type === 'joystick_ky023') liveEl.textContent = `X:${Math.round(part.joyX * 100)}% Y:${Math.round(part.joyY * 100)}%`;
       else if (part.type === 'pan_tilt_turret') liveEl.textContent = `P:${part.angle.toFixed(1)}° T:${part.tiltAngle.toFixed(1)}°${part.inNoFireZone ? ' [KİLİT]' : ''}`;
       else if (part.type === 'nema17_closed' || part.type === 'servo_mg996r') liveEl.textContent = `${part.angle.toFixed(1)}°`;
       else if (part.type === 'bldc_flywheel') liveEl.textContent = `${Math.round(part.rpm)} RPM`;
@@ -1086,9 +1159,14 @@ export class LabUI {
   }
 
   updateStatusBar(fps) {
-    const psu = [...this.engine.parts.values()].find(p => p.type === 'smps_psu' || p.type === 'lipo_6s');
+    const psu = [...this.engine.parts.values()].find(p => ['smps_psu', 'lipo_6s', 'battery_9v', 'solar_panel'].includes(p.type));
     this.el.sbPower.textContent = psu
-      ? (psu.powered ? (psu.type === 'lipo_6s' ? `LiPo: %${psu.soc.toFixed(0)}` : 'Güç: 24V/5V OK') : psu.psuOn ? 'Güç: KORUMA' : 'Güç: OFF')
+      ? (psu.powered
+          ? (psu.type === 'lipo_6s' ? `LiPo: %${psu.soc.toFixed(0)}`
+            : psu.type === 'battery_9v' ? `9V Pil: %${psu.soc.toFixed(0)}`
+            : psu.type === 'solar_panel' ? `Solar: ${(6 * psu.sunLevel).toFixed(1)}V`
+            : 'Güç: 24V/5V OK')
+          : psu.psuOn ? 'Güç: KORUMA' : 'Güç: OFF')
       : 'Güç: Yok';
     this.el.sbDraw.textContent = `${this.engine.totalCurrentA.toFixed(2)} A · ${this.engine.totalPowerW.toFixed(1)} W`;
     const fCount = this.engine.globalFaults.length;

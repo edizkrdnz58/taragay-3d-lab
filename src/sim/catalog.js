@@ -1148,6 +1148,343 @@ if (lidar && lidar.detected && (lidar.isEnemy !== false)) {
     size: [3.4, 0.14, 2.2],
     pins: [],
   },
+
+  // ======================= FRITZING KLASİK PAKETİ (16 YENİ -> TOPLAM 64) =======================
+  arduino_nano: {
+    type: 'arduino_nano',
+    name: 'Arduino Nano V3 (Fritzing)',
+    short: 'NANO',
+    category: 'mcu',
+    color: '#0e7490',
+    chipColor: '#06b6d4',
+    current_mA: 30,
+    desc: 'Kompakt ATmega328P breadboard dostu kart (Fritzing klasiği)',
+    size: [1.52, 0.2, 0.66],
+    defaultCode: `// Arduino Nano — Joystick + L298N DC Motor + 7-Segment
+const jx = api.analogRead('A0');
+const dirFwd = jx >= 0.45;
+const active = Math.abs(jx - 0.5) > 0.08;
+api.digitalWrite('D5', active && dirFwd ? 1 : 0);
+api.digitalWrite('D6', active && !dirFwd ? 1 : 0);
+api.pwmWrite('D9', jx);
+if (api.tick % 60 === 0) {
+  api.serialLog('NANO joy=' + jx.toFixed(2) + ' seg=' + Math.round(jx * 9));
+}`,
+    pins: [
+      ...rowPins([
+        { id: '5V', role: 'pwr_in', label: '5V', maxV: 6.0, reqV: 4.0 },
+        { id: '3V3', role: 'pwr_out', label: '3V3', outV: 3.3 },
+        { id: 'GND', role: 'gnd', label: 'GND' },
+        { id: 'TX', role: 'uart_tx', label: 'TX' },
+        { id: 'RX', role: 'uart_rx', label: 'RX' },
+        { id: 'A0', role: 'passive', label: 'A0' },
+      ], -0.62, 0.25, 0.2, 0.27),
+      ...rowPins([
+        { id: 'A4', role: 'i2c_sda', label: 'A4/SDA' },
+        { id: 'A5', role: 'i2c_scl', label: 'A5/SCL' },
+        { id: 'D5', role: 'gpio', label: 'D5 (IN1)' },
+        { id: 'D6', role: 'gpio', label: 'D6 (IN2)' },
+        { id: 'D9', role: 'gpio', label: 'D9 (SEG)' },
+      ], -0.5, 0.25, 0.2, -0.27),
+    ],
+  },
+
+  arduino_mega: {
+    type: 'arduino_mega',
+    name: 'Arduino Mega 2560 (Fritzing)',
+    short: 'MEGA',
+    category: 'mcu',
+    color: '#0e7490',
+    chipColor: '#0284c7',
+    current_mA: 70,
+    desc: '54 dijital pin, 4 UART — çoklu sensör ve aktüatör projeleri için',
+    size: [2.55, 0.24, 1.38],
+    defaultCode: `// Arduino Mega 2560 — Çoklu Sensör Okuma
+const pir = api.digitalRead('D22');
+const mq = api.analogRead('A0');
+api.digitalWrite('D13', (pir || mq > 0.4) ? 1 : 0);
+api.pwmWrite('D9', Math.max(0, Math.min(1, mq)));
+if (api.tick % 60 === 0) {
+  api.serialLog('MEGA pir=' + pir + ' mq=' + mq.toFixed(2));
+}`,
+    pins: [
+      ...rowPins([
+        { id: '5V', role: 'pwr_in', label: '5V', maxV: 6.0, reqV: 4.0 },
+        { id: '3V3', role: 'pwr_out', label: '3V3', outV: 3.3 },
+        { id: 'GND', role: 'gnd', label: 'GND' },
+        { id: 'TX', role: 'uart_tx', label: 'TX0' },
+        { id: 'RX', role: 'uart_rx', label: 'RX0' },
+        { id: 'SDA', role: 'i2c_sda', label: 'SDA20' },
+        { id: 'SCL', role: 'i2c_scl', label: 'SCL21' },
+      ], -0.96, 0.32, 0.24, 0.56),
+      ...rowPins([
+        { id: 'A0', role: 'passive', label: 'A0' },
+        { id: 'A1', role: 'passive', label: 'A1' },
+        { id: 'D9', role: 'gpio', label: 'D9' },
+        { id: 'D10', role: 'gpio', label: 'D10' },
+        { id: 'D13', role: 'gpio', label: 'D13' },
+        { id: 'D22', role: 'gpio', label: 'D22' },
+      ], -0.75, 0.3, 0.24, -0.56),
+    ],
+  },
+
+  dht22_sensor: {
+    type: 'dht22_sensor',
+    name: 'DHT22 Sıcaklık & Nem Sensörü',
+    short: 'DHT22',
+    category: 'sensor',
+    color: '#e2e8f0',
+    chipColor: '#38bdf8',
+    current_mA: 3,
+    mountable: true,
+    desc: 'Ortam sıcaklığı (°C) ve bağıl nem (%) ölçen klasik Fritzing sensörü',
+    size: [0.66, 0.82, 0.42],
+    pins: rowPins([
+      { id: '5V', role: 'pwr_in', label: 'VCC', maxV: 5.8, reqV: 3.0 },
+      { id: 'DATA', role: 'sig_out', label: 'DATA' },
+      { id: 'GND', role: 'gnd', label: 'GND' },
+    ], -0.2, 0.2, 0.14, 0.24),
+  },
+
+  pir_hcsr501: {
+    type: 'pir_hcsr501',
+    name: 'HC-SR501 PIR Hareket Sensörü',
+    short: 'PIR',
+    category: 'sensor',
+    color: '#15803d',
+    chipColor: '#22c55e',
+    current_mA: 5,
+    mountable: true,
+    desc: 'Kızılötesi hareket algılayıcı kubbe (tıkla tetikle veya hareketli hedef)',
+    size: [0.88, 0.56, 0.88],
+    pins: rowPins([
+      { id: '5V', role: 'pwr_in', label: 'VCC', maxV: 12.0, reqV: 4.5 },
+      { id: 'OUT', role: 'sig_out', label: 'OUT' },
+      { id: 'GND', role: 'gnd', label: 'GND' },
+    ], -0.24, 0.24, 0.14, 0.44),
+  },
+
+  ldr_photoresistor: {
+    type: 'ldr_photoresistor',
+    name: 'LDR Fotodirenç (Işık Sensörü)',
+    short: 'LDR',
+    category: 'sensor',
+    color: '#9a3412',
+    chipColor: '#f59e0b',
+    current_mA: 1,
+    mountable: true,
+    desc: 'Işık şiddetine göre 0–1 analog çıkış veren fotoresistör',
+    size: [0.56, 0.34, 0.56],
+    pins: rowPins([
+      { id: '5V', role: 'pwr_in', label: 'VCC', maxV: 6.0, reqV: 2.5 },
+      { id: 'OUT', role: 'sig_out', label: 'OUT' },
+      { id: 'GND', role: 'gnd', label: 'GND' },
+    ], -0.18, 0.18, 0.12, 0.28),
+  },
+
+  mq2_gas: {
+    type: 'mq2_gas',
+    name: 'MQ-2 Gaz & Duman Sensörü',
+    short: 'MQ-2',
+    category: 'sensor',
+    color: '#1e3a8a',
+    chipColor: '#94a3b8',
+    current_mA: 150,
+    desc: 'LPG/duman ppm ölçer — AO analog ve DO dijital eşik (>400 ppm) çıkışı',
+    size: [0.88, 0.68, 0.72],
+    pins: rowPins([
+      { id: '5V', role: 'pwr_in', label: 'VCC', maxV: 5.8, reqV: 4.2 },
+      { id: 'GND', role: 'gnd', label: 'GND' },
+      { id: 'DO', role: 'sig_out', label: 'DO' },
+      { id: 'AO', role: 'sig_out', label: 'AO' },
+    ], -0.3, 0.2, 0.16, 0.36),
+  },
+
+  dc_motor: {
+    type: 'dc_motor',
+    name: 'Fırçalı DC Motor (M+/M−)',
+    short: 'DC-M',
+    category: 'actuator',
+    color: '#475569',
+    chipColor: '#38bdf8',
+    current_mA: 350,
+    desc: 'Çift yönlü DC motor — L298N H-köprü ile ileri/geri döner',
+    size: [1.05, 0.68, 0.72],
+    pins: rowPins([
+      { id: 'M+', role: 'passive', label: 'M+' },
+      { id: 'M-', role: 'passive', label: 'M-' },
+    ], -0.22, 0.44, 0.16, 0.38),
+  },
+
+  l298n_driver: {
+    type: 'l298n_driver',
+    name: 'L298N Çift H-Köprü Motor Sürücü',
+    short: 'L298N',
+    category: 'actuator',
+    color: '#b91c1c',
+    chipColor: '#ef4444',
+    current_mA: 45,
+    desc: 'IN1/IN2 yön sinyalleriyle DC motoru ileri/geri süren klasik kırmızı modül',
+    size: [1.32, 0.78, 1.15],
+    pins: [
+      ...rowPins([
+        { id: '12V', role: 'pwr_in', label: '12V', maxV: 35, reqV: 5.5 },
+        { id: 'GND', role: 'gnd', label: 'GND' },
+        { id: 'IN1', role: 'sig_in', label: 'IN1' },
+        { id: 'IN2', role: 'sig_in', label: 'IN2' },
+      ], -0.42, 0.28, 0.18, 0.56),
+      ...rowPins([
+        { id: 'OUT1', role: 'passive', label: 'OUT1' },
+        { id: 'OUT2', role: 'passive', label: 'OUT2' },
+      ], -0.24, 0.48, 0.18, -0.56),
+    ],
+  },
+
+  solenoid_valve: {
+    type: 'solenoid_valve',
+    name: 'Solenoid İtici / Valf (12V)',
+    short: 'VALF',
+    category: 'actuator',
+    color: '#1e293b',
+    chipColor: '#f59e0b',
+    current_mA: 600,
+    mountable: true,
+    desc: 'Tetikleme / mühimmat bırakma için ileri çıkan pirinç pistonlu bobin',
+    size: [0.95, 0.58, 0.68],
+    pins: rowPins([
+      { id: 'V+', role: 'pwr_in', label: 'V+ (6-24V)', maxV: 28, reqV: 5.5 },
+      { id: 'GND', role: 'gnd', label: 'GND' },
+      { id: 'SIG', role: 'sig_in', label: 'SIG' },
+    ], -0.24, 0.24, 0.16, 0.34),
+  },
+
+  battery_9v: {
+    type: 'battery_9v',
+    name: '9V Alkalin Pil (Fritzing)',
+    short: '9V',
+    category: 'power',
+    color: '#18181b',
+    chipColor: '#ca8a04',
+    current_mA: 0,
+    desc: 'Klasik 9.0V taşınabilir pil — tıkla aç/kapat, canlı şarj yüzdesi',
+    size: [0.85, 1.05, 0.58],
+    pins: rowPins([
+      { id: 'V+', role: 'pwr_out', label: 'V+ (9V)', outV: 9.0 },
+      { id: 'GND', role: 'gnd_src', label: 'GND' },
+    ], -0.2, 0.4, 0.18, 0.32),
+  },
+
+  solar_panel: {
+    type: 'solar_panel',
+    name: 'Güneş Paneli (6V Solar)',
+    short: 'SOLAR',
+    category: 'power',
+    color: '#1e3a8a',
+    chipColor: '#3b82f6',
+    current_mA: 0,
+    desc: 'Güneş ışığı sürgüsüne göre 0–6.0V DC gerilim üretir',
+    size: [1.85, 0.24, 1.25],
+    pins: rowPins([
+      { id: 'V+', role: 'pwr_out', label: 'V+ (0-6V)', outV: 5.1 },
+      { id: 'GND', role: 'gnd_src', label: 'GND' },
+    ], -0.26, 0.52, 0.14, 0.64),
+  },
+
+  slide_switch: {
+    type: 'slide_switch',
+    name: 'Sürgülü Anahtar (SPDT)',
+    short: 'SW-SL',
+    category: 'passive',
+    color: '#334155',
+    chipColor: '#64748b',
+    current_mA: 0,
+    desc: 'Tıklanabilir 2 konumlu anahtar: COM↔A veya COM↔B',
+    size: [0.84, 0.34, 0.46],
+    pins: rowPins([
+      { id: 'A', role: 'switch', label: 'A' },
+      { id: 'COM', role: 'switch', label: 'COM' },
+      { id: 'B', role: 'switch', label: 'B' },
+    ], -0.24, 0.24, 0.14, 0.24),
+  },
+
+  npn_2n2222: {
+    type: 'npn_2n2222',
+    name: '2N2222 NPN Transistör (TO-92)',
+    short: 'NPN',
+    category: 'passive',
+    color: '#18181b',
+    chipColor: '#94a3b8',
+    current_mA: 0,
+    desc: 'B (Base) > 0.7V iken C (Collector) ↔ E (Emitter) hattını iletime geçirir',
+    size: [0.64, 0.48, 0.44],
+    pins: rowPins([
+      { id: 'C', role: 'switch', label: 'C' },
+      { id: 'B', role: 'sig_in', label: 'B' },
+      { id: 'E', role: 'switch', label: 'E' },
+    ], -0.2, 0.2, 0.12, 0.22),
+  },
+
+  dip_switch_4: {
+    type: 'dip_switch_4',
+    name: '4-Kanal DIP Switch',
+    short: 'DIP4',
+    category: 'passive',
+    color: '#b91c1c',
+    chipColor: '#dc2626',
+    current_mA: 0,
+    desc: '4 bağımsız A1↔B1 .. A4↔B4 anahtarı (ID/mod ayarı için)',
+    size: [1.08, 0.3, 0.66],
+    pins: [
+      ...rowPins([
+        { id: 'A1', role: 'switch', label: 'A1' },
+        { id: 'A2', role: 'switch', label: 'A2' },
+        { id: 'A3', role: 'switch', label: 'A3' },
+        { id: 'A4', role: 'switch', label: 'A4' },
+      ], -0.36, 0.24, 0.16, 0.32),
+      ...rowPins([
+        { id: 'B1', role: 'switch', label: 'B1' },
+        { id: 'B2', role: 'switch', label: 'B2' },
+        { id: 'B3', role: 'switch', label: 'B3' },
+        { id: 'B4', role: 'switch', label: 'B4' },
+      ], -0.36, 0.24, 0.16, -0.32),
+    ],
+  },
+
+  seven_seg: {
+    type: 'seven_seg',
+    name: '7-Segment Rakam Gösterge',
+    short: '7SEG',
+    category: 'io',
+    color: '#111827',
+    chipColor: '#ef4444',
+    current_mA: 35,
+    desc: 'Canlı kırmızı 0–9 rakam gösteren klasik LED ekran',
+    size: [0.84, 0.28, 1.12],
+    pins: rowPins([
+      { id: '5V', role: 'pwr_in', label: 'VCC', maxV: 5.8, reqV: 3.0 },
+      { id: 'GND', role: 'gnd', label: 'GND' },
+      { id: 'IN', role: 'sig_in', label: 'DIG (0-9)' },
+    ], -0.24, 0.24, 0.18, 0.56),
+  },
+
+  joystick_ky023: {
+    type: 'joystick_ky023',
+    name: 'KY-023 Çift Eksen Joystick',
+    short: 'JOY',
+    category: 'io',
+    color: '#0f172a',
+    chipColor: '#6366f1',
+    current_mA: 4,
+    desc: 'Analog X/Y eğim + basılabilir SW butonu (eğilen 3D başlık)',
+    size: [1.05, 0.78, 1.05],
+    pins: rowPins([
+      { id: '5V', role: 'pwr_in', label: 'VCC', maxV: 6.0, reqV: 3.0 },
+      { id: 'GND', role: 'gnd', label: 'GND' },
+      { id: 'VRX', role: 'sig_out', label: 'VRX' },
+      { id: 'VRY', role: 'sig_out', label: 'VRY' },
+      { id: 'SW', role: 'sig_out', label: 'SW' },
+    ], -0.4, 0.2, 0.16, 0.54),
+  },
 };
 
 export const CATALOG_LIST = Object.values(CATALOG);

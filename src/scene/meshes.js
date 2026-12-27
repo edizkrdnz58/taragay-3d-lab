@@ -106,6 +106,14 @@ export function createPartMesh(part) {
     barSegments: null,
     encDial: null,
     capFill: null,
+    motorRotor: null,
+    solenoidPlunger: null,
+    slideKnob: null,
+    dipLevers: null,
+    segCtx: null,
+    segTex: null,
+    joyStick: null,
+    pirDome: null,
   };
 
   const std = (color, rough = 0.45, metal = 0.25, extra = {}) =>
@@ -800,6 +808,191 @@ export function createPartMesh(part) {
       }
       break;
     }
+
+    // ======================= FRITZING KLASİK 3D MODELLER (16) =======================
+    case 'arduino_nano': {
+      addBox(1.52, 0.11, 0.66, std('#0e7490', 0.45, 0.12), 0, 0, 0);
+      const top = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.38, 0.56),
+        new THREE.MeshStandardMaterial({ map: makeSilkTexture('#0c5e74', 'NANO V3', 'ATmega328P', '#67e8f9'), roughness: 0.45 })
+      );
+      top.rotation.x = -Math.PI / 2; top.position.y = 0.112; group.add(top);
+      addBox(0.24, 0.09, 0.24, std('#cbd5e1', 0.25, 0.85), -0.66, 0.11, 0);
+      addBox(0.18, 0.05, 0.18, std('#111827', 0.35, 0.3), 0.05, 0.11, 0);
+      refs.statusLed = addCyl(0.032, 0.032, 0.04, std('#22c55e', 0.2, 0, { emissive: 0x000000 }), 0.48, 0.11, 0, 10);
+      break;
+    }
+
+    case 'arduino_mega': {
+      addBox(2.55, 0.13, 1.38, std('#0e7490', 0.45, 0.12), 0, 0, 0);
+      const top = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.38, 1.24),
+        new THREE.MeshStandardMaterial({ map: makeSilkTexture('#0c5e74', 'ARDUINO MEGA', '2560 · 54 I/O', '#38bdf8'), roughness: 0.45 })
+      );
+      top.rotation.x = -Math.PI / 2; top.position.y = 0.132; group.add(top);
+      addBox(0.42, 0.22, 0.34, std('#cbd5e1', 0.25, 0.85), -1.1, 0.13, -0.25);
+      addBox(0.36, 0.2, 0.28, std('#111827', 0.5, 0.1), -1.06, 0.13, 0.34);
+      addBox(0.46, 0.06, 0.46, std('#111827', 0.35, 0.3), 0.1, 0.13, 0);
+      refs.statusLed = addCyl(0.042, 0.042, 0.045, std('#22c55e', 0.2, 0, { emissive: 0x000000 }), 0.9, 0.13, 0.2, 12);
+      break;
+    }
+
+    case 'dht22_sensor': {
+      addBox(0.66, 0.78, 0.42, std('#f1f5f9', 0.45, 0.05), 0, 0, 0);
+      for (let i = 0; i < 4; i++) {
+        addBox(0.46, 0.05, 0.03, std('#94a3b8', 0.5, 0.1), 0, 0.18 + i * 0.13, -0.215);
+      }
+      refs.statusLed = addCyl(0.03, 0.03, 0.04, std('#38bdf8', 0.2, 0, { emissive: 0x000000 }), 0.2, 0.78, 0.08, 10);
+      break;
+    }
+
+    case 'pir_hcsr501': {
+      addBox(0.88, 0.14, 0.88, std('#15803d', 0.45, 0.12), 0, 0, 0);
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+        std('#f8fafc', 0.35, 0.05, { emissive: 0x000000, emissiveIntensity: 0 })
+      );
+      dome.position.y = 0.14;
+      dome.userData = { partId: part.id, interact: 'pir' };
+      group.add(dome);
+      refs.pirDome = dome;
+      break;
+    }
+
+    case 'ldr_photoresistor': {
+      addBox(0.56, 0.12, 0.56, std('#1e293b', 0.45, 0.2), 0, 0, 0);
+      addCyl(0.18, 0.18, 0.16, std('#d97706', 0.35, 0.25), 0, 0.12, 0, 20);
+      addBox(0.24, 0.02, 0.04, std('#fef08a'), 0, 0.28, -0.05);
+      addBox(0.24, 0.02, 0.04, std('#fef08a'), 0, 0.28, 0.05);
+      refs.statusLed = addCyl(0.03, 0.03, 0.035, std('#f59e0b', 0.2, 0, { emissive: 0x000000 }), 0.18, 0.12, 0.18, 10);
+      break;
+    }
+
+    case 'mq2_gas': {
+      addBox(0.88, 0.14, 0.72, std('#1e3a8a', 0.45, 0.2), 0, 0, 0);
+      addCyl(0.25, 0.25, 0.48, std('#cbd5e1', 0.32, 0.85), 0, 0.14, -0.04, 24);
+      addCyl(0.22, 0.22, 0.04, std('#475569', 0.5, 0.7), 0, 0.62, -0.04, 24);
+      refs.statusLed = addCyl(0.036, 0.036, 0.04, std('#ef4444', 0.2, 0, { emissive: 0x000000 }), 0.3, 0.14, 0.22, 10);
+      break;
+    }
+
+    case 'dc_motor': {
+      const body = addCyl(0.28, 0.28, 0.72, std('#94a3b8', 0.3, 0.82), -0.06, 0.3, 0, 24);
+      body.rotation.z = Math.PI / 2; body.position.set(-0.08, 0.3, 0);
+      addBox(0.68, 0.08, 0.54, std('#334155', 0.5, 0.4), -0.08, 0, 0);
+      const rotor = new THREE.Group(); rotor.position.set(0.36, 0.3, 0);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.22, 12), std('#e2e8f0', 0.2, 0.9));
+      shaft.rotation.z = Math.PI / 2;
+      const blade1 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.62, 0.1), std('#38bdf8', 0.3, 0.3));
+      blade1.position.x = 0.09;
+      const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.1, 0.62), std('#38bdf8', 0.3, 0.3));
+      blade2.position.x = 0.09;
+      rotor.add(shaft, blade1, blade2); group.add(rotor); refs.motorRotor = rotor;
+      break;
+    }
+
+    case 'l298n_driver': {
+      addBox(1.32, 0.12, 1.15, std('#b91c1c', 0.42, 0.15), 0, 0, 0);
+      addBox(0.62, 0.54, 0.42, std('#18181b', 0.35, 0.78), 0, 0.12, -0.08);
+      for (let i = -2; i <= 2; i++) addBox(0.06, 0.58, 0.46, std('#334155', 0.35, 0.8), i * 0.11, 0.12, -0.08);
+      addBox(0.56, 0.2, 0.22, std('#0284c7', 0.35, 0.2), -0.24, 0.12, -0.44);
+      addBox(0.56, 0.2, 0.22, std('#0284c7', 0.35, 0.2), 0.34, 0.12, 0.38);
+      refs.statusLed = addCyl(0.04, 0.04, 0.04, std('#ef4444', 0.2, 0, { emissive: 0x000000 }), -0.46, 0.12, 0.36, 12);
+      break;
+    }
+
+    case 'solenoid_valve': {
+      addBox(0.62, 0.42, 0.56, std('#1e293b', 0.4, 0.55), 0.08, 0.06, 0);
+      addBox(0.86, 0.08, 0.64, std('#475569', 0.4, 0.6), 0, 0, 0);
+      const plunger = addCyl(0.11, 0.11, 0.52, std('#eab308', 0.22, 0.9), -0.3, 0.26, 0, 18);
+      plunger.rotation.z = Math.PI / 2; plunger.position.set(-0.28, 0.28, 0);
+      refs.solenoidPlunger = plunger;
+      refs.statusLed = addCyl(0.036, 0.036, 0.04, std('#f59e0b', 0.2, 0, { emissive: 0x000000 }), 0.28, 0.48, 0.16, 10);
+      break;
+    }
+
+    case 'battery_9v': {
+      addBox(0.82, 0.88, 0.52, std('#18181b', 0.35, 0.25), 0, 0, 0);
+      addBox(0.83, 0.28, 0.53, std('#ca8a04', 0.3, 0.5), 0, 0.6, 0);
+      const top = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.76, 0.42),
+        new THREE.MeshStandardMaterial({ map: makeSilkTexture('#18181b', '9V', 'ALKALINE', '#facc15'), roughness: 0.35 })
+      );
+      top.rotation.x = -Math.PI / 2; top.position.y = 0.882; top.userData = { partId: part.id, interact: 'battery_9v' }; group.add(top);
+      addCyl(0.08, 0.08, 0.12, std('#cbd5e1', 0.2, 0.9), -0.18, 0.88, 0, 12);
+      addCyl(0.1, 0.1, 0.12, std('#94a3b8', 0.2, 0.9), 0.18, 0.88, 0, 6);
+      refs.statusLed = addCyl(0.035, 0.035, 0.04, std('#22c55e', 0.2, 0, { emissive: 0x000000 }), 0, 0.88, 0.18, 10);
+      break;
+    }
+
+    case 'solar_panel': {
+      addBox(1.85, 0.12, 1.25, std('#cbd5e1', 0.3, 0.85), 0, 0, 0);
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 176;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0f2d5e'; ctx.fillRect(0, 0, 256, 176);
+      ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 2;
+      for (let x = 32; x < 256; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 176); ctx.stroke(); }
+      for (let y = 44; y < 176; y += 44) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke(); }
+      const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
+      const cell = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.12), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.15, metalness: 0.5 }));
+      cell.rotation.x = -Math.PI / 2; cell.position.y = 0.124; group.add(cell);
+      refs.statusLed = addCyl(0.04, 0.04, 0.04, std('#facc15', 0.2, 0, { emissive: 0x000000 }), 0.78, 0.12, 0.5, 10);
+      break;
+    }
+
+    case 'slide_switch': {
+      addBox(0.84, 0.18, 0.46, std('#334155', 0.45, 0.4), 0, 0, 0);
+      addBox(0.56, 0.06, 0.18, std('#0f172a'), 0, 0.18, 0);
+      const knob = addBox(0.22, 0.16, 0.22, std('#e2e8f0', 0.3, 0.3), -0.15, 0.2, 0);
+      knob.userData = { partId: part.id, interact: 'slide_switch' };
+      refs.slideKnob = knob;
+      break;
+    }
+
+    case 'npn_2n2222': {
+      addBox(0.64, 0.1, 0.44, std('#1e293b', 0.45, 0.2), 0, 0, 0);
+      addCyl(0.16, 0.16, 0.32, std('#09090b', 0.35, 0.3), 0, 0.1, -0.04, 16);
+      refs.statusLed = addCyl(0.032, 0.032, 0.035, std('#22c55e', 0.2, 0, { emissive: 0x000000 }), 0.2, 0.1, 0.12, 10);
+      break;
+    }
+
+    case 'dip_switch_4': {
+      addBox(1.08, 0.2, 0.66, std('#b91c1c', 0.42, 0.15), 0, 0, 0);
+      const levers = [];
+      for (let i = 0; i < 4; i++) {
+        addBox(0.14, 0.05, 0.36, std('#450a0a'), -0.36 + i * 0.24, 0.2, 0);
+        const lv = addBox(0.12, 0.09, 0.14, std('#f8fafc', 0.3, 0.2), -0.36 + i * 0.24, 0.22, 0.08);
+        lv.userData = { partId: part.id, interact: `dip${i + 1}` };
+        levers.push(lv);
+      }
+      refs.dipLevers = levers;
+      break;
+    }
+
+    case 'seven_seg': {
+      addBox(0.84, 0.2, 1.12, std('#111827', 0.4, 0.2), 0, 0, 0);
+      const canvas = document.createElement('canvas');
+      canvas.width = 128; canvas.height = 168;
+      const ctx = canvas.getContext('2d');
+      const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.92), new THREE.MeshBasicMaterial({ map: tex }));
+      face.rotation.x = -Math.PI / 2; face.position.set(0, 0.204, -0.04); group.add(face);
+      refs.segCtx = ctx; refs.segTex = tex;
+      break;
+    }
+
+    case 'joystick_ky023': {
+      addBox(1.05, 0.14, 1.05, std('#0f172a', 0.45, 0.2), 0, 0, 0);
+      addBox(0.68, 0.24, 0.68, std('#cbd5e1', 0.3, 0.8), 0, 0.14, -0.05);
+      const stick = new THREE.Group(); stick.position.set(0, 0.36, -0.05);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 12), std('#334155'));
+      post.position.y = 0.15;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.14, 20), std('#1e293b', 0.35, 0.2));
+      cap.position.y = 0.32; cap.userData = { partId: part.id, interact: 'joy_sw' };
+      stick.add(post, cap); group.add(stick); refs.joyStick = stick;
+      break;
+    }
   }
 
   // Metallic riser spacer plate for vertically stacked turret modules (visible when mountTier > 0!)
@@ -988,6 +1181,48 @@ export function updatePartVisuals(part, refs, isSelected, time) {
   if (refs.capFill) {
     const frac = Math.max(0.04, Math.min(1, (part.capVoltage || 0) / 24));
     refs.capFill.scale.y = frac * 5.2;
+  }
+  if (refs.motorRotor) {
+    refs.motorRotor.rotation.x += ((part.motorRpm || 0) / 60) * 0.06 * (part.motorDir || 1);
+  }
+  if (refs.solenoidPlunger) {
+    refs.solenoidPlunger.position.x = part.solenoidExtended ? -0.48 : -0.28;
+  }
+  if (refs.slideKnob) {
+    refs.slideKnob.position.x = (part.slidePos || 0) === 0 ? -0.16 : 0.16;
+  }
+  if (refs.dipLevers) {
+    refs.dipLevers.forEach((lv, i) => {
+      lv.position.z = part.dipStates?.[i] ? -0.09 : 0.09;
+    });
+  }
+  if (refs.pirDome) {
+    refs.pirDome.material.emissive.setHex(part.pirTriggered ? 0x22c55e : 0x000000);
+    refs.pirDome.material.emissiveIntensity = part.pirTriggered ? 1.1 : 0;
+  }
+  if (refs.joyStick) {
+    refs.joyStick.rotation.z = ((0.5 - (part.joyX ?? 0.5)) * 0.9);
+    refs.joyStick.rotation.x = (((part.joyY ?? 0.5) - 0.5) * 0.9);
+    refs.joyStick.position.y = part.joyPressed ? 0.30 : 0.36;
+  }
+  if (refs.segCtx && refs.segTex) {
+    const ctx = refs.segCtx;
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(0, 0, 128, 168);
+    if (part.powered && part.segDigit >= 0) {
+      ctx.fillStyle = '#ef4444';
+      ctx.font = 'bold 132px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(part.segDigit), 64, 92);
+    } else {
+      ctx.fillStyle = '#27272a';
+      ctx.font = 'bold 132px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('8', 64, 92);
+    }
+    refs.segTex.needsUpdate = true;
   }
 
   if (refs.oledCtx && refs.oledTex) {

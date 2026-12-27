@@ -626,4 +626,76 @@ function castTargets(eng, origin, forward, localRight, localUp, kind) {
   console.log(`[OK] Test 28: Dijital Boresight setViewOffset (${rawIy.toFixed(1)}px → ${bsIy.toFixed(1)}px, hata=${errPx.toFixed(3)}px)`);
 }
 
-console.log(`TÜM v4.2 TESTLERİ BAŞARIYLA GEÇTİ (28/28)!`);
+// 29. Fritzing Klasik Paket Doğrulaması (16 yeni bileşenin tamamı elektriksel olarak çalışmalı!)
+{
+  assert.equal(CATALOG_LIST.length, 64, `Toplam katalog 64 bileşen olmalı, gelen: ${CATALOG_LIST.length}`);
+  const eng = new CircuitEngine();
+  eng.addPart('battery_9v', [0, 0, 0], 0, 'b9', { soc: 100 });
+  eng.addPart('solar_panel', [0, 0, 2], 0, 'sol', { sunLevel: 0.75 });
+  eng.addPart('slide_switch', [1, 0, 0], 0, 'sw', { slidePos: 0 });
+  eng.addPart('dip_switch_4', [2, 0, 0], 0, 'dip', { dipStates: [true, false, false, false] });
+  eng.addPart('npn_2n2222', [3, 0, 0], 0, 'npn');
+  eng.addPart('l298n_driver', [1, 0, 2], 0, 'drv');
+  eng.addPart('dc_motor', [2, 0, 2], 0, 'mot');
+  eng.addPart('solenoid_valve', [3, 0, 2], 0, 'valf');
+  eng.addPart('dht22_sensor', [4, 0, 0], 0, 'dht', { tempC: 27.5, humidity: 55 });
+  eng.addPart('pir_hcsr501', [4, 0, 1], 0, 'pir', { pirTriggered: true });
+  eng.addPart('ldr_photoresistor', [4, 0, 2], 0, 'ldr', { lightLevel: 0.8 });
+  eng.addPart('mq2_gas', [5, 0, 0], 0, 'mq', { gasPpm: 550 });
+  eng.addPart('seven_seg', [5, 0, 1], 0, 'seg');
+  eng.addPart('joystick_ky023', [5, 0, 2], 0, 'joy', { joyX: 0.9, joyY: 0.2 });
+  eng.addPart('arduino_mega', [6, 0, 0], 0, 'mega');
+  eng.addPart('buck_24_5', [0, 0, 1], 0, 'buck');
+  eng.addWire('b9', 'V+', 'sw', 'COM');
+  eng.addWire('sw', 'A', 'buck', 'IN+');
+  eng.addWire('sw', 'A', 'drv', '12V');
+  eng.addWire('sw', 'A', 'valf', 'V+');
+  eng.addWire('b9', 'GND', 'buck', 'IN-');
+  eng.addWire('b9', 'GND', 'drv', 'GND');
+  eng.addWire('b9', 'GND', 'valf', 'GND');
+  eng.addWire('b9', 'GND', 'npn', 'E');
+  eng.addWire('buck', 'OUT+', 'npn', 'B');
+  eng.addWire('buck', 'OUT+', 'drv', 'IN1');
+  eng.addWire('buck', 'OUT+', 'valf', 'SIG');
+  eng.addWire('drv', 'OUT1', 'mot', 'M+');
+  eng.addWire('drv', 'OUT2', 'mot', 'M-');
+  for (const id of ['dht', 'pir', 'ldr', 'mq', 'seg', 'joy', 'mega']) {
+    eng.addWire('buck', 'OUT+', id, '5V');
+    eng.addWire('buck', 'OUT-', id, 'GND');
+  }
+  eng.addWire('sw', 'A', 'dip', 'A1');
+  eng.addWire('dip', 'B1', 'dip', 'B2'); // connectivity sanity
+  for (let i = 0; i < 20; i++) eng.step(0.03);
+  assert.ok(eng.pinStates.get('sol:V+').voltage > 4.2, 'Güneş paneli 0.75 * 6V = 4.5V üretmeli');
+  assert.equal(eng.parts.get('npn').npnOn, true, 'NPN Base high iken iletimde olmalı');
+  assert.ok(eng.parts.get('mot').motorRpm > 400, 'L298N IN1=1 iken DC motor ileri dönmeli');
+  assert.equal(eng.parts.get('mot').motorDir, 1);
+  assert.equal(eng.parts.get('valf').solenoidExtended, true, 'Solenoid tetiklenince itilmeli');
+  assert.equal(eng.pinStates.get('mq:DO').signal, 1, '550 ppm gazda MQ-2 DO=1 olmalı');
+  assert.equal(eng.pinStates.get('pir:OUT').signal, 1, 'Tetikli PIR OUT=1 vermeli');
+  assert.equal(eng.pinStates.get('ldr:OUT').signal, 0.8);
+  assert.equal(eng.pinStates.get('dht:DATA').signal, 27.5);
+  assert.equal(eng.pinStates.get('joy:VRX').signal, 0.9);
+  assert.equal(eng.parts.get('mega').powered, true);
+  // Flip slide switch to B -> disconnects buck/drv/valf from 9V battery!
+  eng.parts.get('sw').slidePos = 1;
+  eng.step(0.03);
+  assert.equal(eng.parts.get('valf').solenoidExtended, false, 'Sürgülü anahtar B konumunda valf kapanmalı');
+  console.log(`[OK] Test 29: 16 Fritzing bileşeni doğrulandı (toplam ${CATALOG_LIST.length} parça, motor=${Math.round(eng.parts.get('mot').motorRpm)} RPM)`);
+}
+
+// 30. Fritzing Klasik Kit Preset Uçtan Uca (9V Pil -> Switch -> Buck -> Nano -> L298N -> DC Motor + 7-Seg + NPN LED)
+{
+  const eng = new CircuitEngine();
+  eng.loadJSON(PRESETS.fritzing_classic_kit);
+  for (let i = 0; i < 30; i++) eng.step(0.03);
+  assert.equal(eng.globalFaults.length, 0, `Preset arızasız olmalı: ${eng.globalFaults.join(', ')}`);
+  assert.equal(eng.parts.get('nano1').powered, true, 'Arduino Nano enerjili olmalı');
+  assert.ok(eng.parts.get('dcm1').motorRpm > 400, `DC motor dönmeli, gelen: ${eng.parts.get('dcm1').motorRpm}`);
+  assert.equal(eng.parts.get('seg1').segDigit, 8, `7-Segment 0.85 joystick için 8 göstermeli, gelen: ${eng.parts.get('seg1').segDigit}`);
+  assert.equal(eng.parts.get('npn1').npnOn, true, 'NPN transistör LED i yakmalı');
+  assert.equal(eng.parts.get('led1').ledLevel, 1);
+  console.log(`[OK] Test 30: fritzing_classic_kit preset (motor=${Math.round(eng.parts.get('dcm1').motorRpm)} RPM, 7seg=${eng.parts.get('seg1').segDigit}, arıza=0)`);
+}
+
+console.log(`TÜM v4.3 FRITZING TESTLERİ BAŞARIYLA GEÇTİ (30/30)!`);

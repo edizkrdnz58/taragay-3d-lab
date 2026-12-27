@@ -320,6 +320,44 @@ export class Workbench3D {
         this.cb.onStateChange?.();
         return;
       }
+      if (p && inter === 'battery_9v') {
+        p.psuOn = !p.psuOn;
+        this.selectPart(p.id);
+        this.cb.onToast?.(p.psuOn ? '9V pil bağlandı.' : '9V pil devreden çıkarıldı.');
+        this.cb.onStateChange?.();
+        return;
+      }
+      if (p && inter === 'slide_switch') {
+        p.slidePos = (p.slidePos || 0) === 0 ? 1 : 0;
+        this.selectPart(p.id);
+        this.cb.onToast?.(p.slidePos === 0 ? 'Sürgülü Anahtar: COM↔A' : 'Sürgülü Anahtar: COM↔B');
+        this.cb.onStateChange?.();
+        return;
+      }
+      if (p && inter === 'pir') {
+        p.pirTriggered = !p.pirTriggered;
+        this.selectPart(p.id);
+        this.cb.onToast?.(p.pirTriggered ? 'PIR: Hareket algılandı!' : 'PIR: Beklemede.');
+        this.cb.onStateChange?.();
+        return;
+      }
+      if (p && inter === 'joy_sw') {
+        p.joyPressed = !p.joyPressed;
+        this.selectPart(p.id);
+        this.cb.onToast?.(p.joyPressed ? 'Joystick SW: Basılı' : 'Joystick SW: Bırakıldı');
+        this.cb.onStateChange?.();
+        return;
+      }
+      if (p && inter && inter.startsWith('dip')) {
+        const idx = Number(inter.slice(3)) - 1;
+        if (idx >= 0 && idx < 4) {
+          p.dipStates[idx] = !p.dipStates[idx];
+          this.selectPart(p.id);
+          this.cb.onToast?.(`DIP ${idx + 1}: ${p.dipStates[idx] ? 'AÇIK' : 'KAPALI'}`);
+          this.cb.onStateChange?.();
+          return;
+        }
+      }
     }
 
     // Wire mode or clicking directly on a pin

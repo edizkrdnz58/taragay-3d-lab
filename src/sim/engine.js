@@ -193,6 +193,23 @@ export class CircuitEngine {
       gpsFix: { lat: 40.6549, lon: 29.2769, alt: 42, sats: 11 },
       inaData: { busV: 0, currentA: 0, powerW: 0 },
       encoderAngle: 0,
+      // Fritzing core pack state
+      tempC: extra.tempC ?? 24.5,
+      humidity: extra.humidity ?? 48,
+      pirTriggered: extra.pirTriggered ?? false,
+      lightLevel: extra.lightLevel ?? 0.65,
+      gasPpm: extra.gasPpm ?? 180,
+      sunLevel: extra.sunLevel ?? 0.85,
+      slidePos: extra.slidePos ?? 0,
+      dipStates: Array.isArray(extra.dipStates) ? [...extra.dipStates] : [false, false, false, false],
+      npnOn: false,
+      joyX: extra.joyX ?? 0.5,
+      joyY: extra.joyY ?? 0.5,
+      joyPressed: extra.joyPressed ?? false,
+      motorRpm: 0,
+      motorDir: 1,
+      solenoidExtended: false,
+      segDigit: 0,
       // Actuators & telemetry
       rpm: 0,
       ledLevel: 0,
@@ -439,7 +456,12 @@ export class CircuitEngine {
       p.laserOn = false;
       p.launcherCooldown = 0;
       p.capVoltage = 0;
-      if (p.type === 'lipo_6s') p.soc = 100;
+      p.motorRpm = 0;
+      p.motorDir = 1;
+      p.solenoidExtended = false;
+      p.segDigit = 0;
+      p.npnOn = false;
+      if (p.type === 'lipo_6s' || p.type === 'battery_9v') p.soc = 100;
       if (p.type === 'fuse_10a') { p.fuseTripped = false; if (p.fault === 'FUSE_TRIPPED') { p.fault = null; p.faultMsg = ''; } }
       p.serial = [];
       p.userState = {};
@@ -482,6 +504,16 @@ export class CircuitEngine {
         soc: p.soc,
         fuseRatingA: p.fuseRatingA,
         fuseTripped: p.fuseTripped,
+        tempC: p.tempC,
+        humidity: p.humidity,
+        pirTriggered: p.pirTriggered,
+        lightLevel: p.lightLevel,
+        gasPpm: p.gasPpm,
+        sunLevel: p.sunLevel,
+        slidePos: p.slidePos,
+        dipStates: p.dipStates,
+        joyX: p.joyX,
+        joyY: p.joyY,
         code: CATALOG[p.type].category === 'mcu' ? p.code : undefined,
       });
     }
@@ -545,6 +577,15 @@ export class CircuitEngine {
         if (!p.fuseTripped) uf.union(pinKey(p.id, 'IN'), pinKey(p.id, 'OUT'));
       } else if (p.type === 'push_button') {
         if (p.buttonPressed) uf.union(pinKey(p.id, 'A'), pinKey(p.id, 'B'));
+      } else if (p.type === 'slide_switch') {
+        if ((p.slidePos || 0) === 0) uf.union(pinKey(p.id, 'COM'), pinKey(p.id, 'A'));
+        else uf.union(pinKey(p.id, 'COM'), pinKey(p.id, 'B'));
+      } else if (p.type === 'dip_switch_4') {
+        for (let i = 0; i < 4; i++) {
+          if (p.dipStates?.[i]) uf.union(pinKey(p.id, `A${i + 1}`), pinKey(p.id, `B${i + 1}`));
+        }
+      } else if (p.type === 'npn_2n2222') {
+        if (p.npnOn) uf.union(pinKey(p.id, 'C'), pinKey(p.id, 'E'));
       } else if (p.type === 'limit_switch') {
         if (p.switchPressed) uf.union(pinKey(p.id, 'COM'), pinKey(p.id, 'NO'));
         else uf.union(pinKey(p.id, 'COM'), pinKey(p.id, 'NC'));
@@ -581,7 +622,9 @@ export class CircuitEngine {
     for (const p of this.parts.values()) {
       if (p.type === 'smps_psu' && p.psuOn) {
         gndNets.add(uf.find(pinKey(p.id, 'GND')));
-      } else if (p.type === 'lipo_6s' && p.psuOn && p.soc > 0) {
+      } else if ((p.type === 'lipo_6s' || p.type === 'battery_9v') && p.psuOn && p.soc > 0) {
+        gndNets.add(uf.find(pinKey(p.id, 'GND')));
+      } else if (p.type === 'solar_panel' && (p.sunLevel ?? 0) > 0.05) {
         gndNets.add(uf.find(pinKey(p.id, 'GND')));
       }
     }
@@ -622,6 +665,24 @@ export class CircuitEngine {
           p.fault = 'LOW_BATT';
           p.faultMsg = '6S LiPo boşaldı! Sağ panelden şarj et.';
           faults.push(`${p.id}: Batarya boş (SoC %0)!`);
+        } else if (p.type === 'battery_9v' && p.psuOn && p.soc > 0) {
+          const nV = uf.find(pinKey(p.id, 'V+'));
+          const ng = uf.find(pinKey(p.id, 'GND'));
+          if (nV === ng) {
+            shortCircuit = true;
+            p.fault = 'SHORT_CIRCUIT';
+            p.faultMsg = '9V pil kısa devre!';
+          } else {
+            if (p.fault === 'SHORT_CIRCUIT' || p.fault === 'LOW_BATT') { p.fault = null; p.faultMsg = ''; }
+            const v9 = 7.4 + (p.soc / 100) * 1.6;
+            posNets.set(nV, Math.max(posNets.get(nV) || 0, Number(v9.toFixed(2))));
+          }
+        } else if (p.type === 'solar_panel' && (p.sunLevel ?? 0) > 0.05) {
+          const nV = uf.find(pinKey(p.id, 'V+'));
+          const ng = uf.find(pinKey(p.id, 'GND'));
+          if (nV !== ng) {
+            posNets.set(nV, Math.max(posNets.get(nV) || 0, Number((6.0 * p.sunLevel).toFixed(2))));
+          }
         }
       }
       if (shortCircuit) {
@@ -699,8 +760,12 @@ export class CircuitEngine {
         p.powered = p.psuOn && !shortCircuit;
         continue;
       }
-      if (p.type === 'lipo_6s') {
+      if (p.type === 'lipo_6s' || p.type === 'battery_9v') {
         p.powered = p.psuOn && p.soc > 0 && !shortCircuit;
+        continue;
+      }
+      if (p.type === 'solar_panel') {
+        p.powered = (p.sunLevel ?? 0) > 0.05 && !shortCircuit;
         continue;
       }
       if (p.type === 'buck_24_5') {
@@ -719,7 +784,12 @@ export class CircuitEngine {
         }
         continue;
       }
-      if (['target_balloon', 'estop_button', 'limit_switch', 'breadboard', 'resistor_220', 'push_button', 'diode_1n4007', 'rail_mount_plate', 'capacitor_1000u'].includes(p.type)) {
+      if (['target_balloon', 'estop_button', 'limit_switch', 'breadboard', 'resistor_220', 'push_button', 'diode_1n4007', 'rail_mount_plate', 'capacitor_1000u', 'slide_switch', 'dip_switch_4', 'npn_2n2222'].includes(p.type)) {
+        p.powered = true;
+        p.fault = null; p.faultMsg = '';
+        continue;
+      }
+      if (p.type === 'dc_motor') {
         p.powered = true;
         p.fault = null; p.faultMsg = '';
         continue;
@@ -1083,6 +1153,21 @@ export class CircuitEngine {
         this.netSignals.set(uf.find(pinKey(p.id, 'OUT')), (p.encoderAngle + 135) / 270);
       } else if (p.type === 'potentiometer') {
         this.netSignals.set(uf.find(pinKey(p.id, 'OUT')), p.potValue);
+      } else if (p.type === 'dht22_sensor') {
+        this.netSignals.set(uf.find(pinKey(p.id, 'DATA')), p.tempC);
+      } else if (p.type === 'pir_hcsr501') {
+        const hit = this.raycastCallback ? this.raycastCallback(p, 'ultrasonic') : null;
+        const active = Boolean(p.pirTriggered || hit?.detected);
+        this.netSignals.set(uf.find(pinKey(p.id, 'OUT')), active ? 1 : 0);
+      } else if (p.type === 'ldr_photoresistor') {
+        this.netSignals.set(uf.find(pinKey(p.id, 'OUT')), p.lightLevel);
+      } else if (p.type === 'mq2_gas') {
+        this.netSignals.set(uf.find(pinKey(p.id, 'AO')), Math.min(1, p.gasPpm / 1000));
+        this.netSignals.set(uf.find(pinKey(p.id, 'DO')), p.gasPpm > 400 ? 1 : 0);
+      } else if (p.type === 'joystick_ky023') {
+        this.netSignals.set(uf.find(pinKey(p.id, 'VRX')), p.joyX);
+        this.netSignals.set(uf.find(pinKey(p.id, 'VRY')), p.joyY);
+        this.netSignals.set(uf.find(pinKey(p.id, 'SW')), p.joyPressed ? 1 : 0);
       } else if (p.type === 'estop_button') {
         this.netSignals.set(uf.find(pinKey(p.id, 'AUX')), p.estopPressed ? 1 : 0);
       }
@@ -1273,6 +1358,53 @@ export class CircuitEngine {
         const sigG = this.netSignals.get(uf.find(pinKey(p.id, 'GATE')));
         const nextOn = Boolean(vG > 1.8 || (typeof sigG === 'number' && sigG > 0.5));
         if (nextOn !== p.mosfetOn) { p.mosfetOn = nextOn; topologyChanged = true; }
+      } else if (p.type === 'npn_2n2222') {
+        const vB = posNets.get(uf.find(pinKey(p.id, 'B'))) || 0;
+        const sigB = this.netSignals.get(uf.find(pinKey(p.id, 'B')));
+        const nextOn = Boolean(vB > 0.7 || (typeof sigB === 'number' && sigB > 0.5));
+        if (nextOn !== p.npnOn) { p.npnOn = nextOn; topologyChanged = true; }
+      } else if (p.type === 'l298n_driver') {
+        if (p.powered) {
+          const vm = posNets.get(uf.find(pinKey(p.id, '12V'))) || 9.0;
+          const s1 = this.netSignals.get(uf.find(pinKey(p.id, 'IN1')));
+          const v1 = posNets.get(uf.find(pinKey(p.id, 'IN1'))) || 0;
+          const s2 = this.netSignals.get(uf.find(pinKey(p.id, 'IN2')));
+          const v2 = posNets.get(uf.find(pinKey(p.id, 'IN2'))) || 0;
+          const on1 = Boolean((typeof s1 === 'number' && s1 > 0.5) || v1 >= 2.0);
+          const on2 = Boolean((typeof s2 === 'number' && s2 > 0.5) || v2 >= 2.0);
+          if (on1 !== on2) {
+            this.netSignals.set(uf.find(pinKey(p.id, 'OUT1')), { kind: 'hbridge', v: on1 ? vm : 0 });
+            this.netSignals.set(uf.find(pinKey(p.id, 'OUT2')), { kind: 'hbridge', v: on2 ? vm : 0 });
+          } else {
+            this.netSignals.set(uf.find(pinKey(p.id, 'OUT1')), { kind: 'hbridge', v: 0 });
+            this.netSignals.set(uf.find(pinKey(p.id, 'OUT2')), { kind: 'hbridge', v: 0 });
+          }
+        }
+      } else if (p.type === 'dc_motor') {
+        const sP = this.netSignals.get(uf.find(pinKey(p.id, 'M+')));
+        const sN = this.netSignals.get(uf.find(pinKey(p.id, 'M-')));
+        const vp = (sP && typeof sP === 'object' && sP.kind === 'hbridge') ? sP.v : (posNets.get(uf.find(pinKey(p.id, 'M+'))) || 0);
+        const vn = (sN && typeof sN === 'object' && sN.kind === 'hbridge') ? sN.v : (posNets.get(uf.find(pinKey(p.id, 'M-'))) || 0);
+        const diff = vp - vn;
+        const targetRpm = Math.abs(diff) >= 1.5 ? Math.min(2400, Math.abs(diff) * 200) : 0;
+        p.motorDir = diff >= 0 ? 1 : -1;
+        p.motorRpm += (targetRpm - p.motorRpm) * Math.min(1, safeDt * 6);
+        p.powered = targetRpm > 0;
+        if (p.powered) p.draw_mA = Math.round(350 * (p.motorRpm / 2400));
+      } else if (p.type === 'solenoid_valve') {
+        const sig = this.netSignals.get(uf.find(pinKey(p.id, 'SIG')));
+        const vSig = posNets.get(uf.find(pinKey(p.id, 'SIG'))) || 0;
+        p.solenoidExtended = Boolean(p.powered && ((typeof sig === 'number' && sig > 0.5) || vSig >= 2.0));
+      } else if (p.type === 'seven_seg') {
+        if (!p.powered) p.segDigit = -1;
+        else {
+          const sig = this.netSignals.get(uf.find(pinKey(p.id, 'IN')));
+          if (typeof sig === 'number') {
+            p.segDigit = Math.max(0, Math.min(9, Math.round(sig <= 1 && sig > 0 ? sig * 9 : sig)));
+          } else {
+            p.segDigit = 0;
+          }
+        }
       } else if (p.type === 'oled_i2c' || p.type === 'lcd_1602') {
         if (!p.powered) p.oledLines = ['', '', '', ''];
         else {
