@@ -1126,9 +1126,8 @@ export class Workbench3D {
     ctx.moveTo(pw / 2, ph / 2 - 12); ctx.lineTo(pw / 2, ph / 2 + 12);
     ctx.stroke();
 
-    // Live CCIP Impact Point Reticle (◎) for mounted laser / ballistic_launcher on the same turret
+    // Live CCIP Impact Point Reticle (◎) bound directly to each laser / launcher's OWN 3D ray (zero LiDAR dependency)
     if (camPart.mountedOn) {
-      const refDistU = lidar?.sensorHit?._rawDist || camPart.sensorHit?._rawDist || (10.0 / 2.2);
       const effs = [...this.engine.parts.values()].filter(
         e => e.mountedOn === camPart.mountedOn && (e.type === 'laser_module' || e.type === 'ballistic_launcher')
       );
@@ -1138,9 +1137,10 @@ export class Workbench3D {
         effView.group.updateMatrixWorld(true);
         const lOrig = new THREE.Vector3(0, getRayOriginLocalY(eff.type), -0.45).applyMatrix4(effView.group.matrixWorld);
         const lFwd = new THREE.Vector3(0, 0, -1).transformDirection(effView.group.matrixWorld).normalize();
-        const aimPt = eff.sensorHit?.hitPoint
-          ? new THREE.Vector3(...eff.sensorHit.hitPoint)
-          : lOrig.clone().addScaledVector(lFwd, refDistU);
+        const previewHit = eff.sensorHit?.hitPoint ? eff.sensorHit : this._performSensorRaycast(eff, 'laser');
+        const aimPt = previewHit?.hitPoint
+          ? new THREE.Vector3(...previewHit.hitPoint)
+          : lOrig.clone().addScaledVector(lFwd, 10.0 / 2.2);
         const pNdc = aimPt.project(this.pipCamera);
         if (pNdc.z < -1 || pNdc.z > 1) continue;
         const ix = (pNdc.x * 0.5 + 0.5) * pw;
@@ -1148,11 +1148,13 @@ export class Workbench3D {
         if (ix < -20 || ix > pw + 20 || iy < -20 || iy > ph + 20) continue;
 
         const isActive = eff.type === 'laser_module' ? eff.laserOn : (this.engine.time - (eff.lastShotTime || -10)) < 0.35;
-        const ccipCol = isActive ? '#ef4444' : '#f59e0b';
+        const onTarget = Boolean(previewHit?.hitPoint);
+        const ccipCol = isActive ? '#ef4444' : onTarget ? '#38bdf8' : '#f59e0b';
+        const lineCol = isActive ? 'rgba(239,68,68,0.65)' : onTarget ? 'rgba(56,189,248,0.6)' : 'rgba(245,158,11,0.5)';
         const distPx = Math.hypot(ix - pw / 2, iy - ph / 2);
         if (distPx > 6) {
           ctx.save();
-          ctx.strokeStyle = isActive ? 'rgba(239,68,68,0.65)' : 'rgba(245,158,11,0.55)';
+          ctx.strokeStyle = lineCol;
           ctx.setLineDash([3, 3]);
           ctx.lineWidth = 1.1;
           ctx.beginPath();
