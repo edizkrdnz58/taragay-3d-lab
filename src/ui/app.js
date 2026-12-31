@@ -4,8 +4,10 @@ import { CATALOG, CATALOG_LIST } from '../sim/catalog.js';
 import { PRESETS } from '../sim/presets.js';
 import { FIRMWARE_TEMPLATES } from '../sim/firmware_lib.js';
 import { TURRET_SLOT_LIST, pinKey } from '../sim/engine.js';
+import { checkPinCompatibility, classifyWireCategory, getPinRoleInfo } from '../sim/pin_meta.js';
 
 const SLOT_SHORT = { far_left: 'FL', left: 'L', center: 'C', right: 'R', far_right: 'FR' };
+const ONBOARD_STORAGE_KEY = 'taragay_hide_onboard_v1';
 
 export class LabUI {
   constructor(engine, workbench) {
@@ -17,7 +19,12 @@ export class LabUI {
     this.audioCtx = null;
     this.osc = null;
     this.selectedPartId = null;
+    this.selectedWireId = null;
+    this.activePresetKey = 'celikkubbe_ballistic_stacked';
     this.activeTab = 'control';
+    this.openPinPickerKey = null;
+    this.mapCategory = 'all';
+    this.mapSearch = '';
     this._toastTimer = null;
     this._lastInspUpdate = 0;
     this.dmmPos = '';
@@ -26,11 +33,13 @@ export class LabUI {
     this._cacheDom();
     this._bindPopovers();
     this._bindToolbar();
+    this._bindModals();
     this._bindPanels();
     this._bindDragAndDrop();
     this._bindKeyboard();
     this.renderCatalog();
     this.updateStatusBar(60);
+    this._maybeShowOnboarding();
   }
 
   _cacheDom() {
@@ -54,9 +63,25 @@ export class LabUI {
       btnPipSize: document.getElementById('btn-pip-size'),
       btnPipBs: document.getElementById('btn-pip-bs'),
       btnDrawer: document.getElementById('btn-drawer'),
+      btnLabels: document.getElementById('btn-labels'),
+      btnFocusWires: document.getElementById('btn-focus-wires'),
       btnFlow: document.getElementById('btn-flow'),
       btnSnap: document.getElementById('btn-snap'),
       btnAudio: document.getElementById('btn-audio'),
+      btnWiringMap: document.getElementById('btn-wiring-map'),
+      btnHelp: document.getElementById('btn-help'),
+      wireAssistBar: document.getElementById('wire-assist-bar'),
+      wiringMapModal: document.getElementById('wiring-map-modal'),
+      btnCloseMap: document.getElementById('btn-close-map'),
+      mapSearch: document.getElementById('map-search'),
+      mapCatTabs: document.getElementById('map-cat-tabs'),
+      mapBody: document.getElementById('map-body'),
+      mapCount: document.getElementById('map-count'),
+      helpModal: document.getElementById('help-modal'),
+      btnCloseHelp: document.getElementById('btn-close-help'),
+      helpBody: document.getElementById('help-body'),
+      chkHideOnboard: document.getElementById('chk-hide-onboard'),
+      btnStartLab: document.getElementById('btn-start-lab'),
       btnSave: document.getElementById('btn-save-json'),
       btnLoad: document.getElementById('btn-load-json'),
       btnReport: document.getElementById('btn-report'),
@@ -191,6 +216,22 @@ export class LabUI {
       this._setCheck(this.el.btnFlow, this.wb.showCurrentFlow);
       this.toast(this.wb.showCurrentFlow ? 'Akım akışı açık.' : 'Akım akışı gizlendi.');
     });
+
+    this.el.btnLabels?.addEventListener('click', () => {
+      this.wb.showLabels = !this.wb.showLabels;
+      this._setCheck(this.el.btnLabels, this.wb.showLabels);
+      this.toast(this.wb.showLabels ? '3D parça etiketleri açık.' : '3D parça etiketleri gizlendi.');
+    });
+
+    this.el.btnFocusWires?.addEventListener('click', () => {
+      this.wb.focusSelectedWires = !this.wb.focusSelectedWires;
+      this._setCheck(this.el.btnFocusWires, this.wb.focusSelectedWires);
+      this.toast(this.wb.focusSelectedWires ? 'Seçili parça kabloları vurgulanıyor.' : 'Tüm kablolar tam parlak.');
+    });
+
+    this.el.btnWiringMap?.addEventListener('click', () => this.openWiringMap());
+    this.el.hudWiring?.addEventListener('click', () => this.openWiringMap());
+    this.el.btnHelp?.addEventListener('click', () => this.openHelpModal());
 
     this.el.btnSnap.addEventListener('click', () => {
       this.wb.snapToGrid = !this.wb.snapToGrid;
@@ -388,6 +429,10 @@ export class LabUI {
       }
     };
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!this.el.wiringMapModal.classList.contains('hidden')) { this.closeWiringMap(); return; }
+        if (!this.el.helpModal.classList.contains('hidden')) { this.closeHelpModal(); return; }
+      }
       if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -418,6 +463,9 @@ export class LabUI {
   loadPreset(key) {
     const preset = PRESETS[key];
     if (!preset) return;
+    this.activePresetKey = key;
+    this.selectedWireId = null;
+    this.openPinPickerKey = null;
     this.engine.loadJSON(preset);
     this.wb.syncAllFromEngine();
     this.refreshProbeDropdowns();
@@ -425,6 +473,8 @@ export class LabUI {
     const turret = [...this.engine.parts.values()].find(p => p.type === 'pan_tilt_turret');
     const firstMcu = [...this.engine.parts.values()].find(p => CATALOG[p.type].category === 'mcu');
     this.wb.selectPart(turret ? turret.id : firstMcu ? firstMcu.id : null);
+    if (!this.el.helpModal.classList.contains('hidden')) this.renderHelpModal();
+    if (!this.el.wiringMapModal.classList.contains('hidden')) this.renderWiringMap();
     this.toast(`Sahne: ${preset.name}`);
   }
 
@@ -498,12 +548,41 @@ export class LabUI {
 
   onSelectPart(partId) {
     this.selectedPartId = partId;
+    this.openPinPickerKey = null;
     if (partId) {
       const p = this.engine.parts.get(partId);
       const isMcu = p && CATALOG[p.type].category === 'mcu';
       if (this.activeTab === 'code' && !isMcu) this.activeTab = 'control';
     }
     this.renderInspector(partId);
+  }
+
+  onSelectWire(wireId) {
+    this.selectedWireId = wireId || null;
+    this.renderInspector(this.selectedPartId);
+  }
+
+  onWireStartChange(ws) {
+    const bar = this.el.wireAssistBar;
+    if (!bar) return;
+    if (!ws) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    const p = this.engine.parts.get(ws.partId);
+    const pinDef = p ? CATALOG[p.type]?.pins?.find(x => x.id === ws.pinId) : null;
+    const rInfo = pinDef ? getPinRoleInfo(pinDef.role) : null;
+    bar.innerHTML = `
+      <span>〰 <b>Kablo Bağlanıyor:</b> <code>${ws.partId}.${ws.pinId}</code> ${rInfo ? `(${rInfo.label})` : ''} → 3D'de <b style="color:#86efac;">yeşil parlayan</b> pine veya sağ panelden seç</span>
+      <button class="assist-cancel" id="btn-cancel-wire">İptal (Esc)</button>
+    `;
+    bar.classList.remove('hidden');
+    bar.querySelector('#btn-cancel-wire').addEventListener('click', () => {
+      this.wb.cancelWire();
+      this.openPinPickerKey = null;
+      this.renderInspector(this.selectedPartId);
+    });
   }
 
   onHover(info) {
@@ -524,18 +603,40 @@ export class LabUI {
 
   renderInspector(partId) {
     const part = partId ? this.engine.parts.get(partId) : null;
+    const selWire = this.selectedWireId ? this.engine.wires.get(this.selectedWireId) : null;
     if (!part) {
-      this.el.inspTitle.textContent = 'Denetleyici';
+      this.el.inspTitle.textContent = selWire ? 'Kablo İnceleme' : 'Sahne & Rehber';
       this.el.inspStatus.className = 'status-pill neutral';
-      this.el.inspStatus.textContent = 'Seçim Yok';
+      this.el.inspStatus.textContent = selWire ? 'Kablo Seçili' : 'Seçim Yok';
       this.el.inspTabs.classList.add('hidden');
-      this.el.inspBody.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">⚡</div>
-          <div><b>Bir bileşen seç</b></div>
-          <p>Canlı pin voltajları, taret istifleme yuvaları, firmware şablonları ve güvenlik ayarları burada görünür.</p>
+      this.el.inspBody.innerHTML = '';
+      if (selWire) this.el.inspBody.appendChild(this._buildWireInspectorCard(selWire));
+
+      const preset = PRESETS[this.activePresetKey];
+      const chainHtml = (preset?.signalChain || [])
+        .map((c, idx) => `${idx > 0 ? '<span class="chain-arrow">→</span>' : ''}<span class="chain-chip">${c}</span>`)
+        .join('');
+      const brief = document.createElement('div');
+      brief.className = 'scene-brief-card';
+      brief.innerHTML = `
+        <h4>Bu Sahne Nedir?</h4>
+        <div style="font-weight:700;font-size:12px;color:#f1f5f9;">${preset?.name || 'Aktif Laboratuvar'}</div>
+        <p>${preset?.summary || 'Sol panelden parça ekleyip pinleri bağlayarak devreni kurabilirsin.'}</p>
+        ${chainHtml ? `<div class="chain-row">${chainHtml}</div>` : ''}
+        <div class="pin-helper-note" style="margin-top:4px;">
+          <b>Hızlı İpuçları:</b><br/>
+          • 3D parçaya veya etiketine tıkla → ayarları ve pinleri gör.<br/>
+          • Bir pine tıkla → uyumlu hedef pinler <b>yeşil parlar</b>.<br/>
+          • <b>Bağlantılar</b> ile tüm pin-pin hatlarını tek listede oku.
+        </div>
+        <div class="ctrl-row" style="margin-top:4px;">
+          <button class="ctrl-btn" id="empty-open-help">🧭 Rehberi Aç</button>
+          <button class="ctrl-btn" id="empty-open-map">🔌 Bağlantılar (${this.engine.wires.size})</button>
         </div>
       `;
+      brief.querySelector('#empty-open-help').addEventListener('click', () => this.openHelpModal());
+      brief.querySelector('#empty-open-map').addEventListener('click', () => this.openWiringMap());
+      this.el.inspBody.appendChild(brief);
       return;
     }
 
@@ -552,6 +653,8 @@ export class LabUI {
     const body = this.el.inspBody;
     body.innerHTML = '';
 
+    if (selWire) body.appendChild(this._buildWireInspectorCard(selWire));
+
     if (this.activeTab === 'control') {
       this._renderControlTab(part, def, body);
     } else if (this.activeTab === 'pins') {
@@ -563,13 +666,55 @@ export class LabUI {
     this.updateDynamicInspector();
   }
 
+  _buildWireInspectorCard(w) {
+    const card = document.createElement('div');
+    card.className = 'wire-inspector-card';
+    const vTxt = w.short ? 'KISA DEVRE!' : w.live ? `${(w.voltage || 0).toFixed(1)} V (Aktif)` : 'Sinyal / Pasif';
+    card.innerHTML = `
+      <div class="kv-row">
+        <span style="color:#7dd3fc;font-weight:700;">🔌 Seçili Kablo</span>
+        <b>${vTxt}</b>
+      </div>
+      <div class="wire-route-box">
+        <span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${w.color};margin-right:4px;"></span><b>${w.fromPart}</b>.${w.fromPin}</span>
+        <span style="color:#38bdf8;">━━▶</span>
+        <span><b>${w.toPart}</b>.${w.toPin}</span>
+      </div>
+      <div class="ctrl-row" style="margin:0;">
+        <button class="ctrl-btn" id="w-go-src">${w.fromPart}</button>
+        <button class="ctrl-btn" id="w-go-dst">${w.toPart}</button>
+        <button class="ctrl-btn danger" id="w-del">✕ Sök</button>
+      </div>
+    `;
+    card.querySelector('#w-go-src').addEventListener('click', () => {
+      this.activeTab = 'pins';
+      this.wb.selectPart(w.fromPart);
+    });
+    card.querySelector('#w-go-dst').addEventListener('click', () => {
+      this.activeTab = 'pins';
+      this.wb.selectPart(w.toPart);
+    });
+    card.querySelector('#w-del').addEventListener('click', () => {
+      this.wb.removeWire(w.id);
+      this.renderInspector(this.selectedPartId);
+    });
+    return card;
+  }
+
   _renderControlTab(part, def, body) {
+    const wireCount = [...this.engine.wires.values()].filter(w => w.fromPart === part.id || w.toPart === part.id).length;
+    const descDiv = document.createElement('div');
+    descDiv.className = 'part-desc-banner';
+    descDiv.textContent = def.desc;
+    body.appendChild(descDiv);
+
     const infoSec = document.createElement('div');
     infoSec.className = 'insp-section';
     infoSec.innerHTML = `
       <h4>Genel (${part.id})</h4>
       <div class="kv-row"><span>Akım / Konum</span><b id="insp-pos">—</b></div>
       <div class="kv-row"><span>Canlı Veri</span><b id="insp-live">—</b></div>
+      <div class="kv-row"><span>Bağlantılar</span><button class="pin-jump-btn" id="act-go-pins">${wireCount} kablo → Pinleri Gör</button></div>
       ${part.faultMsg ? `<div style="margin-top:4px;color:#fca5a5;font-size:10.5px;"><b>Arıza:</b> ${part.faultMsg}</div>` : ''}
       <div class="ctrl-row" style="margin-top:7px;">
         <button class="ctrl-btn" id="act-rot">⟳ 45°</button>
@@ -578,6 +723,10 @@ export class LabUI {
       </div>
     `;
     body.appendChild(infoSec);
+    infoSec.querySelector('#act-go-pins').addEventListener('click', () => {
+      this.activeTab = 'pins';
+      this.renderInspector(part.id);
+    });
     infoSec.querySelector('#act-rot').addEventListener('click', () => this.wb.rotatePart(part.id, Math.PI / 4));
     infoSec.querySelector('#act-dup').addEventListener('click', () => { this.wb.duplicatePart(part.id); this.refreshProbeDropdowns(); });
     infoSec.querySelector('#act-del').addEventListener('click', () => { this.wb.removePart(part.id); this.refreshProbeDropdowns(); });
@@ -701,38 +850,379 @@ export class LabUI {
   }
 
   _renderPinsTab(part, def, body) {
-    if (def.pins.length > 0) {
-      const pinSec = document.createElement('div');
-      pinSec.className = 'insp-section';
-      pinSec.innerHTML = `
-        <h4>Canlı Pin Voltajları</h4>
-        <table class="pin-table">
-          <thead><tr><th>Pin</th><th>Gerilim</th><th>Durum</th></tr></thead>
-          <tbody>${def.pins.map(pin => `<tr><td>${pin.label}</td><td id="pv-${pin.id}">—</td><td id="ps-${pin.id}">—</td></tr>`).join('')}</tbody>
-        </table>
-      `;
-      body.appendChild(pinSec);
-    } else {
+    if (def.pins.length === 0) {
       body.innerHTML += `<div class="insp-section" style="color:var(--muted);font-size:11px;">Bu bileşenin elektriksel pini yok.</div>`;
+      return;
     }
 
-    const connected = [...this.engine.wires.values()].filter(w => w.fromPart === part.id || w.toPart === part.id);
-    const wSec = document.createElement('div');
-    wSec.className = 'insp-section';
-    wSec.innerHTML = `<h4>Bağlı Kablolar (${connected.length})</h4><div class="wire-chip-list"></div>`;
-    const list = wSec.querySelector('.wire-chip-list');
-    if (connected.length === 0) {
-      list.innerHTML = `<div style="font-size:10.5px;color:var(--muted);">Henüz kablo bağlı değil.</div>`;
+    const helper = document.createElement('div');
+    helper.className = 'pin-helper-note';
+    helper.innerHTML = `Her pindeki <b>+ Bağla</b> tuşuna basıp listeden seçebilir veya doğrudan 3D'de pine tıklayabilirsin. Bağlı satırın üstüne gelince kablo 3D'de parlar.`;
+    body.appendChild(helper);
+
+    const listWrap = document.createElement('div');
+    listWrap.className = 'pin-card-list';
+    const allWires = [...this.engine.wires.values()];
+
+    for (const pin of def.pins) {
+      const rInfo = getPinRoleInfo(pin.role);
+      const wiresOnPin = allWires.filter(
+        w => (w.fromPart === part.id && w.fromPin === pin.id) || (w.toPart === part.id && w.toPin === pin.id)
+      );
+      const pickerKey = `${part.id}:${pin.id}`;
+      const isPickerOpen = this.openPinPickerKey === pickerKey;
+
+      const card = document.createElement('div');
+      card.className = `pin-card ${wiresOnPin.length > 0 ? 'has-wire' : ''}`;
+      card.innerHTML = `
+        <div class="pin-card-hdr">
+          <div class="pin-card-left">
+            <span class="pin-role-dot" style="background:${rInfo.color}"></span>
+            <span class="pin-name-b">${pin.label}</span>
+            <span class="pin-role-tag">${rInfo.label}</span>
+          </div>
+          <div class="pin-card-right">
+            <span class="pin-v-badge" id="pv-${pin.id}">—</span>
+            <span class="pin-v-badge" id="ps-${pin.id}" style="font-size:9.5px;">—</span>
+            <button class="pin-connect-btn ${isPickerOpen ? 'active' : ''}" data-pin="${pin.id}" title="Bu pine kablo bağla">${isPickerOpen ? 'İptal' : '+ Bağla'}</button>
+          </div>
+        </div>
+        ${rInfo.hint ? `<div class="pin-hint-line">${rInfo.hint}</div>` : ''}
+        <div class="pin-wire-list"></div>
+      `;
+
+      card.querySelector('.pin-connect-btn').addEventListener('click', () => {
+        if (this.openPinPickerKey === pickerKey) {
+          this.openPinPickerKey = null;
+          this.wb.cancelWire();
+        } else {
+          this.openPinPickerKey = pickerKey;
+          this.wb.startWiringFrom(part.id, pin.id);
+        }
+        this.renderInspector(part.id);
+      });
+
+      const wListEl = card.querySelector('.pin-wire-list');
+      if (wiresOnPin.length === 0) {
+        wListEl.innerHTML = `<div style="font-size:10px;color:#64748b;padding-left:2px;">Boşta (bağlı kablo yok)</div>`;
+      } else {
+        for (const w of wiresOnPin) {
+          const isSrc = w.fromPart === part.id && w.fromPin === pin.id;
+          const peerPartId = isSrc ? w.toPart : w.fromPart;
+          const peerPinId = isSrc ? w.toPin : w.fromPin;
+          const peerPart = this.engine.parts.get(peerPartId);
+          const peerShort = peerPart ? CATALOG[peerPart.type]?.short : peerPartId;
+
+          const row = document.createElement('div');
+          row.className = 'pin-wire-row';
+          row.innerHTML = `
+            <span class="pin-wire-target">
+              <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${w.color};flex-shrink:0;"></span>
+              <span>━━▶</span>
+              <button class="pin-jump-btn" title="${peerPartId} bileşenine git">${peerPartId}</button>
+              <span style="color:#94a3b8;">(${peerShort})</span>
+              <span>· <b>${peerPinId}</b></span>
+            </span>
+            <button class="pin-del-btn" title="Bu kabloyu sök">✕</button>
+          `;
+          row.addEventListener('mouseenter', () => this.wb.setHighlightedWire(w.id));
+          row.addEventListener('mouseleave', () => this.wb.setHighlightedWire(null));
+          row.querySelector('.pin-jump-btn').addEventListener('click', () => {
+            this.wb.setHighlightedWire(null);
+            this.wb.selectPart(peerPartId);
+          });
+          row.querySelector('.pin-del-btn').addEventListener('click', () => {
+            this.wb.setHighlightedWire(null);
+            this.wb.removeWire(w.id);
+            this.renderInspector(part.id);
+          });
+          wListEl.appendChild(row);
+        }
+      }
+
+      if (isPickerOpen) {
+        card.appendChild(this._buildPinPicker(part, pin));
+      }
+
+      listWrap.appendChild(card);
     }
-    for (const w of connected) {
-      const label = w.fromPart === part.id ? `${w.fromPin} → ${w.toPart}.${w.toPin}` : `${w.toPin} → ${w.fromPart}.${w.fromPin}`;
-      const chip = document.createElement('div');
-      chip.className = 'wire-chip';
-      chip.innerHTML = `<span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${w.color};margin-right:5px;"></span>${label}</span><button title="Sil">✕</button>`;
-      chip.querySelector('button').addEventListener('click', () => { this.wb.removeWire(w.id); this.renderInspector(part.id); });
-      list.appendChild(chip);
+
+    body.appendChild(listWrap);
+  }
+
+  _buildPinPicker(srcPart, srcPin) {
+    const picker = document.createElement('div');
+    picker.className = 'pin-picker';
+    picker.innerHTML = `
+      <input type="text" id="pin-picker-q" placeholder="Hedef parça/pin ara (ör: lidar, 5V, GND)..." />
+      <div class="pin-picker-list"></div>
+    `;
+    const input = picker.querySelector('#pin-picker-q');
+    const listEl = picker.querySelector('.pin-picker-list');
+
+    const candidates = [];
+    for (const target of this.engine.parts.values()) {
+      const tDef = CATALOG[target.type];
+      for (const tPin of tDef.pins) {
+        if (target.id === srcPart.id && tPin.id === srcPin.id) continue;
+        const c = checkPinCompatibility(srcPart, srcPin, target, tPin);
+        candidates.push({
+          target,
+          tDef,
+          tPin,
+          compat: c.compat,
+          danger: c.danger,
+          reason: c.reason,
+        });
+      }
     }
-    body.appendChild(wSec);
+    candidates.sort((a, b) => {
+      if (a.compat !== b.compat) return a.compat ? -1 : 1;
+      if (a.danger !== b.danger) return a.danger ? 1 : -1;
+      return `${a.target.id}.${a.tPin.id}`.localeCompare(`${b.target.id}.${b.tPin.id}`);
+    });
+
+    const renderList = () => {
+      const q = input.value.trim().toLowerCase();
+      listEl.innerHTML = '';
+      const filtered = candidates.filter(item => {
+        if (!q) return true;
+        return `${item.target.id} ${item.tDef.name} ${item.tDef.short} ${item.tPin.id} ${item.tPin.label} ${item.reason}`
+          .toLowerCase()
+          .includes(q);
+      });
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div style="font-size:10px;color:var(--muted);padding:4px;">Eşleşen hedef pin yok.</div>`;
+        return;
+      }
+      for (const item of filtered.slice(0, 40)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `pin-picker-item ${item.compat ? 'compat' : ''} ${item.danger ? 'danger' : ''}`;
+        const badge = item.compat
+          ? `<span class="compat-tag">✓ ${item.reason}</span>`
+          : item.danger
+            ? `<span class="danger-tag">⚠ ${item.reason}</span>`
+            : '';
+        btn.innerHTML = `
+          <span><b>${item.target.id}</b> · ${item.tPin.label} <small style="color:#94a3b8;">(${item.tDef.short})</small></span>
+          ${badge}
+        `;
+        btn.addEventListener('click', () => {
+          this.wb.connectPins(srcPart.id, srcPin.id, item.target.id, item.tPin.id);
+          this.openPinPickerKey = null;
+          this.wb.cancelWire();
+          this.renderInspector(srcPart.id);
+        });
+        listEl.appendChild(btn);
+      }
+    };
+
+    input.addEventListener('input', renderList);
+    renderList();
+    setTimeout(() => input.focus(), 20);
+    return picker;
+  }
+
+  _bindModals() {
+    this.el.btnCloseMap?.addEventListener('click', () => this.closeWiringMap());
+    this.el.wiringMapModal?.addEventListener('click', (e) => {
+      if (e.target === this.el.wiringMapModal) this.closeWiringMap();
+    });
+    this.el.mapSearch?.addEventListener('input', () => {
+      this.mapSearch = this.el.mapSearch.value.trim().toLowerCase();
+      this.renderWiringMap();
+    });
+    this.el.mapCatTabs?.querySelectorAll('.cat-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        this.el.mapCatTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        this.mapCategory = tab.dataset.cat;
+        this.renderWiringMap();
+      });
+    });
+
+    this.el.btnCloseHelp?.addEventListener('click', () => this.closeHelpModal());
+    this.el.btnStartLab?.addEventListener('click', () => this.closeHelpModal());
+    this.el.helpModal?.addEventListener('click', (e) => {
+      if (e.target === this.el.helpModal) this.closeHelpModal();
+    });
+  }
+
+  _maybeShowOnboarding() {
+    try {
+      if (localStorage.getItem(ONBOARD_STORAGE_KEY) === '1') return;
+    } catch {}
+    setTimeout(() => this.openHelpModal(), 180);
+  }
+
+  openHelpModal() {
+    this.renderHelpModal();
+    try {
+      this.el.chkHideOnboard.checked = localStorage.getItem(ONBOARD_STORAGE_KEY) === '1';
+    } catch {}
+    this.el.helpModal.classList.remove('hidden');
+  }
+
+  closeHelpModal() {
+    try {
+      localStorage.setItem(ONBOARD_STORAGE_KEY, this.el.chkHideOnboard.checked ? '1' : '0');
+    } catch {}
+    this.el.helpModal.classList.add('hidden');
+  }
+
+  renderHelpModal() {
+    const preset = PRESETS[this.activePresetKey];
+    const chainHtml = (preset?.signalChain || [])
+      .map((c, idx) => `${idx > 0 ? '<span class="chain-arrow">→</span>' : ''}<span class="chain-chip">${c}</span>`)
+      .join('');
+
+    this.el.helpBody.innerHTML = `
+      <div class="scene-brief-card">
+        <h4>1. Şu An Ekranda Ne Var? (${this.engine.parts.size} parça · ${this.engine.wires.size} kablo)</h4>
+        <div style="font-weight:700;font-size:13px;color:#f8fafc;">${preset?.name || 'TARAGAY 3D Sahnesi'}</div>
+        <p>${preset?.summary || 'İnteraktif 3D donanım ve devre simülasyonu.'}</p>
+        ${chainHtml ? `<div class="chain-row">${chainHtml}</div>` : ''}
+      </div>
+
+      <div class="help-grid">
+        <div class="help-card">
+          <h5>🎥 3D Kamera &amp; Parçalar</h5>
+          <ul>
+            <li><b>Döndür:</b> Sol tık basılı sürükle · <b>Kaydır:</b> Sağ tık sürükle</li>
+            <li><b>Yakınlaş:</b> Fare tekerleği · <b>Taşı:</b> Parçayı sürükle (<code>Shift</code> ile yükseklik)</li>
+            <li><b>Parça Ekle:</b> Sol kütüphaneden sürükle-bırak veya tıkla</li>
+            <li><b>3D Etiketler:</b> Üstteki etiketlere tıklayarak da parça seçebilirsin</li>
+          </ul>
+        </div>
+        <div class="help-card">
+          <h5>〰 Kolay Kablo Bağlama (2 Yol)</h5>
+          <ul>
+            <li><b>3D’den:</b> Bir pine tıkla → uyumlu hedef pinler <b style="color:#86efac;">yeşil parlar</b> → hedef pine tıkla</li>
+            <li><b>Sağ Panelden:</b> Parça seç → <b>Pinler</b> sekmesi → <b>+ Bağla</b> tuşuna bas ve listeden uyumlu pini seç</li>
+            <li><b>İptal / Geri Al:</b> <code>Esc</code> iptal eder, <code>Ctrl+Z</code> son işlemi geri alır</li>
+          </ul>
+        </div>
+        <div class="help-card">
+          <h5>🔌 Hangi Pin Nereye Gidiyor?</h5>
+          <ul>
+            <li>Bir parçayı seçtiğinde diğer kablolar otomatik <b>soluklaşır</b>, sadece o parçanın kabloları net kalır</li>
+            <li>Üstteki <b>🔌 Bağlantılar</b> (veya sol alttaki <i>kablo</i> yazısı) tüm devreyi <b>Güç / GND / Veri / Sinyal</b> olarak listeler</li>
+            <li>Herhangi bir kabloya tıklayarak uç pinlerini görebilir ve tek tıkla sökebilirsin</li>
+          </ul>
+        </div>
+        <div class="help-card">
+          <h5>🎯 Taret &amp; YKİ Kamerası (Sağ Alt)</h5>
+          <ul>
+            <li><b>5-Yuvalı İstifleme:</b> Sensör/lazer seçip sağdan yuva seçersen üstüne metal plakayla istiflenir</li>
+            <li><b>Sağ Alt PiP:</b> Tarete bağlı OV9782 kameranın canlı görüntüsüdür; <b>◎</b> lazerin vuruş noktasını gösterir</li>
+            <li><b>◎ Dijital:</b> Kamera görüntüsünü lazer vuruş noktasına tam sıfırlar</li>
+          </ul>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#93c5fd;margin-bottom:6px;">Kablo ve Pin Renk Sözlüğü</div>
+        <div class="legend-grid">
+          <div class="legend-item"><span class="legend-dot" style="background:#ef4444"></span><span><b>Kırmızı:</b> 24V / Ana +Güç</span></div>
+          <div class="legend-item"><span class="legend-dot" style="background:#f97316"></span><span><b>Turuncu:</b> 5V / 3.3V Besleme</span></div>
+          <div class="legend-item"><span class="legend-dot" style="background:#475569;border:1px solid #94a3b8;"></span><span><b>Siyah/Gri:</b> GND (Toprak)</span></div>
+          <div class="legend-item"><span class="legend-dot" style="background:#f59e0b"></span><span><b>Sarı:</b> UART (TX ↔ RX)</span></div>
+          <div class="legend-item"><span class="legend-dot" style="background:#10b981"></span><span><b>Yeşil:</b> I2C SDA (Veri)</span></div>
+          <div class="legend-item"><span class="legend-dot" style="background:#3b82f6"></span><span><b>Mavi:</b> I2C SCL (Saat)</span></div>
+        </div>
+      </div>
+    `;
+  }
+
+  openWiringMap() {
+    this.renderWiringMap();
+    this.el.wiringMapModal.classList.remove('hidden');
+    setTimeout(() => this.el.mapSearch?.focus(), 20);
+  }
+
+  closeWiringMap() {
+    this.wb.setHighlightedWire(null);
+    this.el.wiringMapModal.classList.add('hidden');
+  }
+
+  renderWiringMap() {
+    const wires = [...this.engine.wires.values()];
+    this.el.mapCount.textContent = String(wires.length);
+    const body = this.el.mapBody;
+    body.innerHTML = '';
+
+    const groups = {
+      power: { title: '⚡ Güç Hatları (+24V / +5V / +3.3V)', items: [] },
+      gnd:   { title: '⏚ Toprak (GND) Hatları', items: [] },
+      data:  { title: '📡 Haberleşme (UART / I2C / CAN)', items: [] },
+      signal:{ title: '🎛 Kontrol & Sinyal (PWM / GPIO / Taret / Lazer)', items: [] },
+    };
+
+    for (const w of wires) {
+      const cat = classifyWireCategory(w, this.engine);
+      if (this.mapCategory !== 'all' && cat !== this.mapCategory) continue;
+      const pA = this.engine.parts.get(w.fromPart);
+      const pB = this.engine.parts.get(w.toPart);
+      const nameA = pA ? CATALOG[pA.type]?.name : w.fromPart;
+      const nameB = pB ? CATALOG[pB.type]?.name : w.toPart;
+      if (this.mapSearch) {
+        const hay = `${w.fromPart} ${w.fromPin} ${nameA} ${w.toPart} ${w.toPin} ${nameB}`.toLowerCase();
+        if (!hay.includes(this.mapSearch)) continue;
+      }
+      groups[cat].items.push({ w, pA, pB });
+    }
+
+    let rendered = 0;
+    for (const g of Object.values(groups)) {
+      if (g.items.length === 0) continue;
+      rendered += g.items.length;
+      const sec = document.createElement('div');
+      sec.className = 'map-group';
+      sec.innerHTML = `<div class="map-group-hdr">${g.title} (${g.items.length})</div>`;
+      for (const { w, pA, pB } of g.items) {
+        const shortA = pA ? CATALOG[pA.type]?.short : '';
+        const shortB = pB ? CATALOG[pB.type]?.short : '';
+        const vTxt = w.short ? 'KISA DEVRE!' : w.live ? `${(w.voltage || 0).toFixed(1)}V` : 'Sinyal';
+        const row = document.createElement('div');
+        row.className = 'map-row';
+        row.innerHTML = `
+          <div class="map-end">
+            <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${w.color};flex-shrink:0;"></span>
+            <button class="map-part-link" data-jump="${w.fromPart}">${w.fromPart}</button>
+            <small style="color:#94a3b8;">(${shortA})</small>
+            <span class="map-pin-pill">${w.fromPin}</span>
+          </div>
+          <span class="map-arrow">━━▶</span>
+          <div class="map-end">
+            <button class="map-part-link" data-jump="${w.toPart}">${w.toPart}</button>
+            <small style="color:#94a3b8;">(${shortB})</small>
+            <span class="map-pin-pill">${w.toPin}</span>
+          </div>
+          <span class="map-v-tag" style="${w.short ? 'color:#f87171' : ''}">${vTxt}</span>
+          <button class="pin-del-btn" title="Bu kabloyu sök">✕</button>
+        `;
+        row.addEventListener('mouseenter', () => this.wb.setHighlightedWire(w.id));
+        row.addEventListener('mouseleave', () => this.wb.setHighlightedWire(null));
+        row.querySelectorAll('.map-part-link').forEach(btn => {
+          btn.addEventListener('click', () => {
+            this.closeWiringMap();
+            this.activeTab = 'pins';
+            this.wb.selectPart(btn.dataset.jump);
+          });
+        });
+        row.querySelector('.pin-del-btn').addEventListener('click', () => {
+          this.wb.removeWire(w.id);
+          this.renderWiringMap();
+        });
+        sec.appendChild(row);
+      }
+      body.appendChild(sec);
+    }
+
+    if (rendered === 0) {
+      body.innerHTML = `<div class="empty-state" style="padding:20px;">Eşleşen kablo bağlantısı bulunamadı.</div>`;
+    }
   }
 
   _renderCodeTab(part, body) {
@@ -1081,14 +1571,15 @@ export class LabUI {
       if (!pv || !ps || !st) continue;
       if (st.voltage !== null && st.voltage > 0) {
         pv.textContent = `${st.voltage.toFixed(1)} V`;
-        pv.className = st.voltage >= 10 ? 'pin-v-hi' : 'pin-v-mid';
-      } else if (st.isGnd) { pv.textContent = '0.0 V'; pv.className = 'pin-v-gnd'; }
-      else { pv.textContent = '—'; pv.className = ''; }
-      if (st.hasUart) { ps.textContent = 'UART'; ps.className = 'pin-v-sig'; }
+        pv.className = `pin-v-badge ${st.voltage >= 10 ? 'pin-v-hi' : 'pin-v-mid'}`;
+      } else if (st.isGnd) { pv.textContent = '0.0 V'; pv.className = 'pin-v-badge pin-v-gnd'; }
+      else { pv.textContent = 'Boşta'; pv.className = 'pin-v-badge pin-v-gnd'; }
+      if (st.hasUart) { ps.textContent = 'UART'; ps.className = 'pin-v-badge pin-v-sig'; ps.style.display = ''; }
       else if (st.signal !== undefined) {
         ps.textContent = typeof st.signal === 'number' ? st.signal.toFixed(2) : st.signal.kind.toUpperCase();
-        ps.className = 'pin-v-sig';
-      } else { ps.textContent = st.isGnd ? 'GND' : '—'; ps.className = ''; }
+        ps.className = 'pin-v-badge pin-v-sig';
+        ps.style.display = '';
+      } else { ps.textContent = ''; ps.style.display = 'none'; }
     }
 
     const serEl = document.getElementById('mcu-serial');

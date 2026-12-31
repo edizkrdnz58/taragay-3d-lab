@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TARAGAY 3D Donanım &amp; Devre Laboratuvarı v4</title>
-  <script type="module" crossorigin src="./assets/index-CEXiwQPu.js"></script>
+  <script type="module" crossorigin src="./assets/index-DOOHgTDt.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-BOLmW1nY.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DuIqVzKj.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-BDnS_Ozr.css">
 </head>
 <body>
   <div id="app">
@@ -44,7 +44,7 @@
 
         <div class="toolbar-group" id="mode-group">
           <button class="tool-btn mode-btn active" data-mode="move" title="Taşı (Shift: Y)">✥ Taşı</button>
-          <button class="tool-btn mode-btn" data-mode="wire" title="Pin → Pin kablo bağla">〰 Kablo</button>
+          <button class="tool-btn mode-btn" data-mode="wire" title="Pin → Pin kablo bağla">〰 Kablo Bağla</button>
           <button class="tool-btn mode-btn" data-mode="rotate" title="45° döndür (R)">⟳</button>
           <button class="tool-btn mode-btn danger" data-mode="delete" title="Sil (Delete)">✕</button>
         </div>
@@ -76,6 +76,8 @@
             <div class="pop-title">Görünüm Seçenekleri</div>
             <button id="btn-pip" class="pop-item active"><span>📷 YKİ Kamera PiP</span><span class="chk">✓</span></button>
             <button id="btn-drawer" class="pop-item"><span>📊 Osiloskop &amp; Multimetre</span><span class="chk"></span></button>
+            <button id="btn-labels" class="pop-item active"><span>🏷 3D Parça Etiketleri</span><span class="chk">✓</span></button>
+            <button id="btn-focus-wires" class="pop-item active"><span>🎯 Seçili Kabloları Vurgula</span><span class="chk">✓</span></button>
             <button id="btn-flow" class="pop-item active"><span>⚡ Akım Akışı Boncukları</span><span class="chk">✓</span></button>
             <button id="btn-snap" class="pop-item"><span>⊞ Grid Snap (0.25)</span><span class="chk"></span></button>
             <button id="btn-audio" class="pop-item"><span>🔇 Buzzer Sesi</span><span class="chk"></span></button>
@@ -103,6 +105,8 @@
           </div>
         </div>
 
+        <button id="btn-wiring-map" class="tool-btn" title="Tüm devre bağlantılarını (Pin → Pin) sade listede gör">🔌 Bağlantılar</button>
+        <button id="btn-help" class="tool-btn help-btn" title="Bu site nedir? Kullanım rehberi ve pin sözlüğü">? Rehber</button>
         <input id="file-load-json" type="file" accept=".json" hidden />
         <button id="btn-toggle-right" class="icon-btn" title="Denetleyici Paneli">▶</button>
       </div>
@@ -133,13 +137,15 @@
       <div id="center-col">
         <main id="viewport-wrap">
           <div id="viewport"></div>
+          <div id="labels-overlay"></div>
+          <div id="wire-assist-bar" class="hidden"></div>
           <canvas id="pip-hud" width="280" height="168"></canvas>
-          <button id="btn-pip-bs" class="pip-bs-btn" title="Dijital Boresight: Görüntüyü lazer vuruş noktasına kaydır">◎ Dijital</button>
           <button id="btn-pip-size" class="pip-resize-btn" title="Kamera penceresini büyüt / küçült">⤢</button>
+          <button id="btn-pip-bs" class="pip-bs-btn" title="Dijital Boresight: Görüntüyü lazer vuruş noktasına kaydır">◎ Dijital</button>
           <div id="drop-overlay">Bileşeni buraya bırak</div>
           <div id="hover-tooltip" class="hidden"></div>
           <div id="hud-corner">
-            <span id="hud-mode">Taşı</span> · <span id="hud-parts">0 parça</span> · <span id="hud-wiring">0 kablo</span>
+            <span id="hud-mode">Taşı</span> · <span id="hud-parts">0 parça</span> · <button id="hud-wiring" class="hud-link" title="Pin-Pin Bağlantı Haritasını Aç">0 kablo</button>
           </div>
           <div id="fault-banner" class="hidden"></div>
         </main>
@@ -199,6 +205,45 @@
         <span id="sb-toast">Hazır</span>
       </div>
     </footer>
+  </div>
+
+  <!-- Devre Bağlantı Haritası Modalı -->
+  <div id="wiring-map-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-hdr">
+        <div>
+          <b>🔌 Devre Bağlantı Haritası (Pin → Pin)</b>
+          <span id="map-count" class="badge" style="margin-left:6px;">0</span>
+        </div>
+        <button id="btn-close-map" class="icon-btn" title="Kapat (Esc)">✕</button>
+      </div>
+      <div class="map-toolbar">
+        <input id="map-search" type="text" placeholder="Parça, pin veya sinyal ara (ör: TX, 5V, laser1, stm32)..." />
+        <div id="map-cat-tabs" class="cat-tabs" style="border-bottom:none;padding:0;">
+          <button class="cat-tab active" data-cat="all">Tümü</button>
+          <button class="cat-tab" data-cat="power">Güç (+V)</button>
+          <button class="cat-tab" data-cat="gnd">Toprak (GND)</button>
+          <button class="cat-tab" data-cat="data">Veri (UART/I2C)</button>
+          <button class="cat-tab" data-cat="signal">Sinyal / Kontrol</button>
+        </div>
+      </div>
+      <div id="map-body" class="modal-body map-list"></div>
+    </div>
+  </div>
+
+  <!-- Başlangıç & Kullanım Rehberi Modalı -->
+  <div id="help-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-hdr">
+        <b>🧭 TARAGAY 3D Donanım Laboratuvarı — Hızlı Rehber</b>
+        <button id="btn-close-help" class="icon-btn" title="Kapat (Esc)">✕</button>
+      </div>
+      <div id="help-body" class="modal-body"></div>
+      <div class="modal-ftr">
+        <label class="chk-label"><input type="checkbox" id="chk-hide-onboard" /> Açılışta bu rehberi otomatik gösterme</label>
+        <button id="btn-start-lab" class="ctrl-btn success" style="flex:0 0 auto;padding:6px 14px;">Anladım, Laboratuvarı Aç</button>
+      </div>
+    </div>
   </div>
 
 </body>

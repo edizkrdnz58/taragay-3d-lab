@@ -1016,15 +1016,21 @@ export function createPartMesh(part) {
     refs.riserPlate = riser;
   }
 
-  // Interactive 3D pins
+  // Interactive 3D pins (visual sphere + larger invisible hit-collider for effortless clicking)
   const pinGeo = new THREE.SphereGeometry(0.072, 14, 12);
+  const pinHitGeo = new THREE.SphereGeometry(0.135, 10, 8);
+  const pinHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
   const collarGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.06, 10);
   for (const pin of def.pins) {
     const pMat = new THREE.MeshStandardMaterial({ color: pinColor(pin.role), roughness: 0.25, metalness: 0.55 });
     const pm = new THREE.Mesh(pinGeo, pMat);
     pm.position.set(pin.localPos[0], pin.localPos[1], pin.localPos[2]);
-    pm.userData = { partId: part.id, pinId: pin.id, pinLabel: pin.label, isPin: true };
+    pm.userData = { partId: part.id, pinId: pin.id, pinLabel: pin.label, pinRole: pin.role, isPin: true, visualPin: pm };
     group.add(pm);
+    const hit = new THREE.Mesh(pinHitGeo, pinHitMat);
+    hit.position.copy(pm.position);
+    hit.userData = { partId: part.id, pinId: pin.id, pinLabel: pin.label, pinRole: pin.role, isPin: true, visualPin: pm };
+    group.add(hit);
     const col = new THREE.Mesh(collarGeo, std('#94a3b8', 0.3, 0.8));
     col.position.set(pin.localPos[0], Math.max(0.03, pin.localPos[1] - 0.05), pin.localPos[2]);
     group.add(col);

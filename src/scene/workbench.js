@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CATALOG } from '../sim/catalog.js';
 import { getRayOriginLocalY } from '../sim/engine.js';
+import { checkPinCompatibility, getPinRoleInfo } from '../sim/pin_meta.js';
 import { createPartMesh, updatePartVisuals } from './meshes.js';
 
 const MAX_FLOW_BEADS = 240;
@@ -104,10 +105,15 @@ export class Workbench3D {
     this.selectedPartId = null;
     this.wireStart = null;
     this.showCurrentFlow = true;
+    this.showLabels = true;
+    this.focusSelectedWires = true;
     this.showPip = true;
     this.pipScale = 1;
     this.digitalBoresight = false;
     this.snapToGrid = false;
+    this.highlightedWireId = null;
+    this.hoveredWireId = null;
+    this.selectedWireId = null;
 
     this.partViews = new Map();
     this.wireViews = new Map(); // wireId -> { mesh, curve }
@@ -118,6 +124,9 @@ export class Workbench3D {
     this._lastTurretAngles = new Map();
     this._hoveredPin = null;
     this._faultEmitAcc = 0;
+    this._labelPool = new Map();
+    this._pinLabelEls = [];
+    this._labelsOverlay = null;
 
     this._initScene();
     this._initEvents();
@@ -200,10 +209,12 @@ export class Workbench3D {
     this.scene.add(this.flowMesh);
     this._dummy = new THREE.Object3D();
 
-    // Temp wiring preview line
-    const tmpGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    // Temp wiring preview curve (18-point arch)
+    const pts = Array.from({ length: 18 }, () => new THREE.Vector3());
+    const tmpGeo = new THREE.BufferGeometry().setFromPoints(pts);
     this.tempWire = new THREE.Line(tmpGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
     this.tempWire.visible = false;
+    this.tempWire.frustumCulled = false;
     this.scene.add(this.tempWire);
 
     this.raycaster = new THREE.Raycaster();
@@ -229,9 +240,10 @@ export class Workbench3D {
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
       if (e.key === 'Escape') {
         this.cancelWire();
+        this.selectWire(null);
         this.selectPart(null);
       } else if ((e.key === 'r' || e.key === 'R') && this.selectedPartId) {
         this.rotatePart(this.selectedPartId, Math.PI / 4);
@@ -365,21 +377,9 @@ export class Workbench3D {
       if (pinHit) {
         const { partId, pinId } = pinHit.object.userData;
         if (!this.wireStart) {
-          this.wireStart = { partId, pinId };
-          this.tempWire.visible = true;
-          this.cb.onToast?.(`Kablo: ${partId}.${pinId} → Hedef pine tıkla`);
+          this.startWiringFrom(partId, pinId);
         } else {
-          const fromP = this.engine.parts.get(this.wireStart.partId);
-          const color = this.wireColor === 'auto'
-            ? autoWireColorForPin(fromP?.type, this.wireStart.pinId)
-            : this.wireColor;
-          this.engine.pushUndo();
-          const w = this.engine.addWire(this.wireStart.partId, this.wireStart.pinId, partId, pinId, color);
-          if (w) {
-            this._createWireMesh(w);
-            this.cb.onToast?.(`Bağlandı: ${w.fromPart}.${w.fromPin} ↔ ${w.toPart}.${w.toPin}`);
-            this.cb.onStateChange?.();
-          }
+          this.connectPins(this.wireStart.partId, this.wireStart.pinId, partId, pinId);
           this.cancelWire();
         }
         this.controls.enabled = false;
@@ -406,6 +406,7 @@ export class Workbench3D {
       const partId = partHit.object.userData.partId;
       const p = this.engine.parts.get(partId);
       if (!p) return;
+      this.selectWire(null);
       this.selectPart(partId);
       if (p.mountedOn) {
         this.cb.onToast?.(`${CATALOG[p.type].short} tarete monte — taşımak için önce sağ panelden ayır.`);
@@ -425,7 +426,11 @@ export class Workbench3D {
         undoSaved: false,
       };
     } else if (wireHit) {
-      this.cb.onToast?.(`Kablo: ${wireHit.object.userData.label}`);
+      const wid = wireHit.object.userData.wireId;
+      this.selectWire(wid);
+      this.cb.onToast?.(`Kablo seçildi: ${wireHit.object.userData.label}`);
+    } else {
+      this.selectWire(null);
     }
   }
 
@@ -482,22 +487,10 @@ export class Workbench3D {
       return;
     }
 
-    if (this.wireStart) {
-      const p1 = this.getPinWorldPos(this.wireStart.partId, this.wireStart.pinId);
-      this.raycaster.setFromCamera(this.pointer, this.camera);
-      const p2 = new THREE.Vector3();
-      this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.35), p2);
-      if (p1) {
-        const attr = this.tempWire.geometry.attributes.position;
-        attr.setXYZ(0, p1.x, p1.y, p1.z);
-        attr.setXYZ(1, p2.x, p2.y, p2.z);
-        attr.needsUpdate = true;
-      }
-    }
-
     const hits = this._raycastAll();
     const pinHit = hits.find(h => h.object.userData?.isPin);
-    const nextPin = pinHit ? pinHit.object : null;
+    const wireHit = !pinHit ? hits.find(h => h.object.userData?.isWire) : null;
+    const nextPin = pinHit ? (pinHit.object.userData.visualPin || pinHit.object) : null;
     if (this._hoveredPin !== nextPin) {
       if (this._hoveredPin) {
         this._hoveredPin.scale.setScalar(1);
@@ -507,21 +500,75 @@ export class Workbench3D {
         }
       }
       this._hoveredPin = nextPin;
-      if (this._hoveredPin) {
-        this._hoveredPin.scale.setScalar(1.45);
-        if (this._hoveredPin.material?.emissive) {
-          this._hoveredPin.material.emissive.setHex(0x38bdf8);
-          this._hoveredPin.material.emissiveIntensity = 1.6;
+    }
+
+    if (this.wireStart) {
+      const p1 = this.getPinWorldPos(this.wireStart.partId, this.wireStart.pinId);
+      let p2 = null;
+      let lineHex = 0x38bdf8;
+      if (pinHit) {
+        const { partId, pinId } = pinHit.object.userData;
+        p2 = this.getPinWorldPos(partId, pinId);
+        const fromP = this.engine.parts.get(this.wireStart.partId);
+        const toP = this.engine.parts.get(partId);
+        const fromDef = fromP ? CATALOG[fromP.type]?.pins?.find(x => x.id === this.wireStart.pinId) : null;
+        const toDef = toP ? CATALOG[toP.type]?.pins?.find(x => x.id === pinId) : null;
+        const compat = checkPinCompatibility(fromP, fromDef, toP, toDef);
+        lineHex = compat.danger ? 0xef4444 : compat.compat ? 0x22c55e : 0x38bdf8;
+      } else {
+        this.raycaster.setFromCamera(this.pointer, this.camera);
+        p2 = new THREE.Vector3();
+        this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.35), p2);
+      }
+      if (p1 && p2) {
+        const curve = this._buildWireCurve(p1, p2);
+        const sampled = curve.getPoints(17);
+        const attr = this.tempWire.geometry.attributes.position;
+        for (let i = 0; i < sampled.length; i++) {
+          attr.setXYZ(i, sampled[i].x, sampled[i].y, sampled[i].z);
         }
+        attr.needsUpdate = true;
+        this.tempWire.material.color.setHex(lineHex);
       }
     }
+
+    this.hoveredWireId = wireHit ? wireHit.object.userData.wireId : null;
+
     if (pinHit) {
       const { partId, pinId, pinLabel } = pinHit.object.userData;
+      const p = this.engine.parts.get(partId);
+      const pinDef = p ? CATALOG[p.type]?.pins?.find(x => x.id === pinId) : null;
+      const roleInfo = pinDef ? getPinRoleInfo(pinDef.role) : null;
       const st = this.engine.pinStates.get(`${partId}:${pinId}`);
       const vTxt = st?.voltage !== null && st?.voltage !== undefined ? `${st.voltage.toFixed(1)}V` : 'Boşta';
-      this.cb.onHover?.({ x: local.x, y: local.y, text: `${partId} · ${pinLabel} (${vTxt})` });
+      let compatHint = '';
+      if (this.wireStart) {
+        const fromP = this.engine.parts.get(this.wireStart.partId);
+        const fromDef = fromP ? CATALOG[fromP.type]?.pins?.find(x => x.id === this.wireStart.pinId) : null;
+        const c = checkPinCompatibility(fromP, fromDef, p, pinDef);
+        if (c.danger) compatHint = ` · ⚠ ${c.reason}`;
+        else if (c.compat) compatHint = ` · ✓ ${c.reason}`;
+      }
+      this.cb.onHover?.({
+        x: local.x,
+        y: local.y,
+        text: `${partId} · ${pinLabel}${roleInfo ? ` [${roleInfo.label}]` : ''} (${vTxt})${compatHint}`,
+      });
       this.renderer.domElement.style.cursor = 'crosshair';
       return;
+    }
+    if (wireHit) {
+      const w = this.engine.wires.get(wireHit.object.userData.wireId);
+      if (w) {
+        const vTxt = w.short ? 'KISA DEVRE!' : w.live ? `${(w.voltage || 0).toFixed(1)}V` : 'Sinyal / Pasif';
+        this.cb.onHover?.({
+          x: local.x,
+          y: local.y,
+          text: `🔌 ${w.fromPart}.${w.fromPin} ━━▶ ${w.toPart}.${w.toPin} (${vTxt})`,
+        });
+        this.renderer.domElement.style.cursor = this.mode === 'delete' ? 'not-allowed' : 'pointer';
+        return;
+      }
     }
     const partHit = hits.find(h => h.object.userData?.partId);
     if (partHit) {
@@ -547,10 +594,56 @@ export class Workbench3D {
     }
   }
 
-  cancelWire() { this.wireStart = null; this.tempWire.visible = false; }
+  startWiringFrom(partId, pinId) {
+    this.wireStart = { partId, pinId };
+    this.tempWire.visible = true;
+    const p1 = this.getPinWorldPos(partId, pinId);
+    if (p1) {
+      const attr = this.tempWire.geometry.attributes.position;
+      for (let i = 0; i < attr.count; i++) attr.setXYZ(i, p1.x, p1.y, p1.z);
+      attr.needsUpdate = true;
+    }
+    this.cb.onWireStartChange?.(this.wireStart);
+    this.cb.onToast?.(`Kablo: ${partId}.${pinId} → Yeşil yanan uyumlu pine tıkla`);
+  }
+
+  connectPins(fromPartId, fromPinId, toPartId, toPinId) {
+    const fromP = this.engine.parts.get(fromPartId);
+    const toP = this.engine.parts.get(toPartId);
+    const fromDef = fromP ? CATALOG[fromP.type]?.pins?.find(x => x.id === fromPinId) : null;
+    const toDef = toP ? CATALOG[toP.type]?.pins?.find(x => x.id === toPinId) : null;
+    const compat = checkPinCompatibility(fromP, fromDef, toP, toDef);
+    const color = this.wireColor === 'auto'
+      ? autoWireColorForPin(fromP?.type, fromPinId)
+      : this.wireColor;
+    this.engine.pushUndo();
+    const w = this.engine.addWire(fromPartId, fromPinId, toPartId, toPinId, color);
+    if (w) {
+      this._createWireMesh(w);
+      this.selectWire(w.id);
+      const warnTxt = compat.danger ? ` (⚠ ${compat.reason})` : '';
+      this.cb.onToast?.(`Bağlandı: ${w.fromPart}.${w.fromPin} ↔ ${w.toPart}.${w.toPin}${warnTxt}`);
+      this.cb.onStateChange?.();
+    }
+    return w;
+  }
+
+  cancelWire() {
+    this.wireStart = null;
+    this.tempWire.visible = false;
+    this.cb.onWireStartChange?.(null);
+  }
   setMode(mode) { this.mode = mode; if (mode !== 'wire') this.cancelWire(); }
   setWireColor(color) { this.wireColor = color; }
-  selectPart(partId) { this.selectedPartId = partId; this.cb.onSelect?.(partId); }
+  setHighlightedWire(wireId) { this.highlightedWireId = wireId || null; }
+  selectWire(wireId) {
+    this.selectedWireId = wireId || null;
+    this.cb.onSelectWire?.(this.selectedWireId);
+  }
+  selectPart(partId) {
+    this.selectedPartId = partId;
+    this.cb.onSelect?.(partId);
+  }
 
   rotatePart(partId, deltaRad) {
     const p = this.engine.parts.get(partId);
@@ -564,6 +657,10 @@ export class Workbench3D {
   }
 
   syncAllFromEngine() {
+    this.cancelWire();
+    this.selectedWireId = null;
+    this.hoveredWireId = null;
+    this.highlightedWireId = null;
     for (const v of this.partViews.values()) this.scene.remove(v.group);
     this.partViews.clear();
     for (const wv of this.wireViews.values()) {
@@ -672,6 +769,9 @@ export class Workbench3D {
 
   removeWire(wireId) {
     this.engine.pushUndo();
+    if (this.selectedWireId === wireId) this.selectWire(null);
+    if (this.highlightedWireId === wireId) this.highlightedWireId = null;
+    if (this.hoveredWireId === wireId) this.hoveredWireId = null;
     const wv = this.wireViews.get(wireId);
     if (wv) {
       this.scene.remove(wv.mesh);
@@ -763,6 +863,8 @@ export class Workbench3D {
       color: new THREE.Color(wire.color),
       roughness: 0.42,
       metalness: 0.12,
+      transparent: true,
+      opacity: 1,
       emissive: new THREE.Color(0x000000),
       emissiveIntensity: 0,
     });
@@ -1319,14 +1421,32 @@ export class Workbench3D {
     // 2. Sync mounted accessories & live cables
     this._syncMountedParts(false);
 
-    // 3. Animate wire glow & instanced current beads
+    // 3. Animate pins (wiring guidance + active wire endpoints), wire glow/focus & instanced current beads
+    this._updatePinHighlights();
+    const activeWireId = this.highlightedWireId || this.hoveredWireId || this.selectedWireId;
+    const focusPartId = this.selectedPartId;
     for (const [wid, wv] of this.wireViews) {
       const w = this.engine.wires.get(wid);
       if (!w) continue;
       const mat = wv.mesh.material;
-      if (w.short) {
+      const isFocusedWire = activeWireId === wid;
+      const touchesPart = focusPartId && (w.fromPart === focusPartId || w.toPart === focusPartId);
+      const shouldDim = this.focusSelectedWires && !this.wireStart && (
+        (activeWireId && !isFocusedWire && !touchesPart)
+        || (!activeWireId && focusPartId && !touchesPart)
+      );
+      mat.opacity = shouldDim ? 0.14 : 1.0;
+
+      if (isFocusedWire) {
+        mat.emissive.setHex(0x38bdf8);
+        mat.emissiveIntensity = 1.15 + 0.45 * Math.sin(this.engine.time * 9);
+        wv.mesh.scale.setScalar(1.0);
+      } else if (w.short) {
         mat.emissive.setHex(0xef4444);
         mat.emissiveIntensity = 0.8 + 0.8 * Math.sin(this.engine.time * 18);
+      } else if (touchesPart && this.focusSelectedWires) {
+        mat.emissive.setHex(w.live ? 0x38bdf8 : 0x64748b);
+        mat.emissiveIntensity = w.live ? 0.42 : 0.2;
       } else if (w.live) {
         mat.emissive.setHex(w.voltage && w.voltage >= 10 ? 0xf97316 : 0x38bdf8);
         mat.emissiveIntensity = 0.22 + 0.22 * Math.sin(this.engine.time * 7);
@@ -1368,7 +1488,173 @@ export class Workbench3D {
     this.renderer.setScissor(0, 0, w, h);
     this.renderer.render(this.scene, this.camera);
 
-    // 6. Render live GPU YKİ PiP viewport
+    // 6. Render live GPU YKİ PiP viewport & floating 3D labels
     this._renderPipAndHud(pipHudCanvas);
+    this._updateOverlayLabels(w, h);
+  }
+
+  _updatePinHighlights() {
+    const activeWireId = this.highlightedWireId || this.hoveredWireId || this.selectedWireId;
+    const activeWire = activeWireId ? this.engine.wires.get(activeWireId) : null;
+    const fromP = this.wireStart ? this.engine.parts.get(this.wireStart.partId) : null;
+    const fromDef = fromP ? CATALOG[fromP.type]?.pins?.find(x => x.id === this.wireStart.pinId) : null;
+
+    for (const [partId, view] of this.partViews) {
+      const p = this.engine.parts.get(partId);
+      if (!p) continue;
+      const defs = CATALOG[p.type]?.pins || [];
+      for (const pinDef of defs) {
+        const pm = view.refs.pinMeshes.get(pinDef.id);
+        if (!pm) continue;
+        const isHover = this._hoveredPin === pm;
+        const isStart = this.wireStart && this.wireStart.partId === partId && this.wireStart.pinId === pinDef.id;
+        const isWireEnd = activeWire && (
+          (activeWire.fromPart === partId && activeWire.fromPin === pinDef.id)
+          || (activeWire.toPart === partId && activeWire.toPin === pinDef.id)
+        );
+
+        if (isStart) {
+          pm.scale.setScalar(1.65);
+          pm.material.emissive.setHex(0xfef08a);
+          pm.material.emissiveIntensity = 1.9;
+        } else if (isWireEnd) {
+          pm.scale.setScalar(1.55);
+          pm.material.emissive.setHex(0x38bdf8);
+          pm.material.emissiveIntensity = 1.8;
+        } else if (isHover) {
+          pm.scale.setScalar(1.5);
+          pm.material.emissive.setHex(0x38bdf8);
+          pm.material.emissiveIntensity = 1.6;
+        } else if (this.wireStart && fromP && fromDef) {
+          const compat = checkPinCompatibility(fromP, fromDef, p, pinDef);
+          if (compat.compat) {
+            const pulse = 1.32 + 0.14 * Math.sin(this.engine.time * 7);
+            pm.scale.setScalar(pulse);
+            pm.material.emissive.setHex(0x22c55e);
+            pm.material.emissiveIntensity = 1.4;
+          } else {
+            pm.scale.setScalar(0.82);
+            pm.material.emissive.setHex(0x000000);
+            pm.material.emissiveIntensity = 0;
+          }
+        } else {
+          pm.scale.setScalar(1);
+          pm.material.emissive.setHex(0x000000);
+          pm.material.emissiveIntensity = 0;
+        }
+      }
+    }
+  }
+
+  _updateOverlayLabels(w, h) {
+    if (!this._labelsOverlay) {
+      this._labelsOverlay = document.getElementById('labels-overlay');
+    }
+    const layer = this._labelsOverlay;
+    if (!layer) return;
+
+    const proj = new THREE.Vector3();
+    const pipBlocked = (sx, sy) => {
+      if (!this.showPip || w < 380 || h < 260) return false;
+      const pw = Math.round(280 * this.pipScale);
+      const ph = Math.round(168 * this.pipScale);
+      return sx > w - pw - 26 && sy > h - ph - 36;
+    };
+
+    // 1. Part nameplates
+    const activeIds = new Set();
+    if (this.showLabels) {
+      for (const [id, p] of this.engine.parts) {
+        activeIds.add(id);
+        let el = this._labelPool.get(id);
+        if (!el) {
+          el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'part-label-3d';
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (this.mode === 'delete') this.removePart(id);
+            else {
+              this.selectWire(null);
+              this.selectPart(id);
+            }
+          });
+          layer.appendChild(el);
+          this._labelPool.set(id, el);
+        }
+
+        const def = CATALOG[p.type];
+        const yOff = p.type === 'pan_tilt_turret' ? 1.85
+          : p.type === 'target_balloon' ? 1.75
+          : p.mountedOn ? 0.55 + (p.mountTier || 0) * 0.24
+          : Math.max(0.42, (def?.size?.[1] || 0.3) + 0.24);
+        proj.set(p.pos[0], p.pos[1] + yOff, p.pos[2]).project(this.camera);
+
+        if (proj.z < -1 || proj.z > 1) {
+          el.style.display = 'none';
+          continue;
+        }
+        const sx = (proj.x * 0.5 + 0.5) * w;
+        const sy = (-proj.y * 0.5 + 0.5) * h;
+        if (sx < 18 || sx > w - 18 || sy < 14 || sy > h - 22 || pipBlocked(sx, sy)) {
+          el.style.display = 'none';
+          continue;
+        }
+
+        const statusCls = p.fault ? 'err' : p.powered ? 'ok' : 'off';
+        const shortLabel = p.type === 'target_balloon'
+          ? `${p.balloonColor === 'blue' ? 'DOST' : 'DÜŞMAN'}`
+          : `${def?.short || p.type}`;
+        if (el.dataset.key !== `${shortLabel}|${statusCls}|${id === this.selectedPartId}`) {
+          el.dataset.key = `${shortLabel}|${statusCls}|${id === this.selectedPartId}`;
+          el.innerHTML = `<span class="lbl-dot ${statusCls}"></span><span>${shortLabel}</span>`;
+          el.classList.toggle('selected', id === this.selectedPartId);
+        }
+        el.style.display = 'inline-flex';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+    for (const [id, el] of this._labelPool) {
+      if (!activeIds.has(id) || !this.showLabels) {
+        el.remove();
+        this._labelPool.delete(id);
+      }
+    }
+
+    // 2. Pin-to-pin floating tags for active/hovered wire or active wireStart
+    const pinPins = [];
+    const activeWireId = this.highlightedWireId || this.hoveredWireId || this.selectedWireId;
+    if (this.wireStart) {
+      pinPins.push({ partId: this.wireStart.partId, pinId: this.wireStart.pinId, cls: 'src', text: `${this.wireStart.partId}.${this.wireStart.pinId} (Kaynak)` });
+    } else if (activeWireId) {
+      const wObj = this.engine.wires.get(activeWireId);
+      if (wObj) {
+        pinPins.push({ partId: wObj.fromPart, pinId: wObj.fromPin, cls: 'end', text: `${wObj.fromPart}.${wObj.fromPin}` });
+        pinPins.push({ partId: wObj.toPart, pinId: wObj.toPin, cls: 'end', text: `${wObj.toPart}.${wObj.toPin}` });
+      }
+    }
+
+    while (this._pinLabelEls.length < pinPins.length) {
+      const d = document.createElement('div');
+      d.className = 'pin-label-3d';
+      layer.appendChild(d);
+      this._pinLabelEls.push(d);
+    }
+    for (let i = 0; i < this._pinLabelEls.length; i++) {
+      const el = this._pinLabelEls[i];
+      if (i >= pinPins.length) { el.style.display = 'none'; continue; }
+      const item = pinPins[i];
+      const wp = this.getPinWorldPos(item.partId, item.pinId);
+      if (!wp) { el.style.display = 'none'; continue; }
+      wp.y += 0.16;
+      wp.project(this.camera);
+      if (wp.z < -1 || wp.z > 1) { el.style.display = 'none'; continue; }
+      const sx = (wp.x * 0.5 + 0.5) * w;
+      const sy = (-wp.y * 0.5 + 0.5) * h;
+      el.className = `pin-label-3d ${item.cls}`;
+      el.textContent = item.text;
+      el.style.display = 'block';
+      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
   }
 }

@@ -3,6 +3,8 @@
 export const PRESETS = {
   taragay_turret: {
     name: 'TARAGAY 2-Eksen Taret (STM32 + Kamera + LiDAR + Lazer)',
+    summary: 'STM32 kontrolcüsü TF02-Pro LiDAR ile düşman hedefi (kırmızı F-16) takip eder, taretin sağındaki lazerin paralaks açısını otomatik hesaplar ve yasak bölge dışındaysa ateşler. E-Stop butonuna basarak acil güç kesimini test edebilirsin.',
+    signalChain: ['24V Güç', 'E-Stop', 'Buck 5V', 'STM32', 'TF02 LiDAR + Taret + Lazer'],
     parts: [
       { id: 'psu1', type: 'smps_psu', pos: [-4.6, 0, 2.6], rotY: 0, psuOn: true },
       { id: 'estop1', type: 'estop_button', pos: [-2.2, 0, 2.8], rotY: 0, estopPressed: false },
@@ -45,6 +47,8 @@ export const PRESETS = {
 
   celikkubbe_iff_arena: {
     name: 'Çelikkubbe Aşama 3 — IFF Dost/Düşman Parkuru',
+    summary: 'Sahada hem dost (mavi İHA/Heli) hem düşman (kırmızı F-16) hedefler bulunur. Sistem IFF renk ayrımı yaparak sadece düşman hedefe kilitlenir, dost hedeflere asla lazer ateşlemez.',
+    signalChain: ['24V Güç', 'STM32 (IFF)', 'LiDAR + OV9782', 'Düşmana Kilit / Dosta Blok'],
     parts: [
       { id: 'psu1', type: 'smps_psu', pos: [-4.6, 0, 2.6], rotY: 0, psuOn: true },
       { id: 'estop1', type: 'estop_button', pos: [-2.2, 0, 2.8], rotY: 0, estopPressed: false },
@@ -89,6 +93,8 @@ export const PRESETS = {
 
   celikkubbe_ballistic_stacked: {
     name: 'İstifli Taret (LiDAR+Lazer Üst Üste + Balistik + Termal)',
+    summary: 'Ana geliştirme sahnesi: 6S LiPo batarya, E-Stop ve 10A sigorta üzerinden 5 yuvalı taret beslenir. Merkez yuvada LiDAR üstüne lazer istiflenmiştir; sağda balistik atıcı ve solda OV9782 kamera + termal sensör birlikte çalışır.',
+    signalChain: ['6S LiPo', 'E-Stop', '10A Sigorta', 'Buck 5V + INA219', 'STM32', '5-Yuvalı İstifli Taret'],
     parts: [
       { id: 'lipo1', type: 'lipo_6s', pos: [-5.4, 0, 2.8], rotY: 0, psuOn: true, soc: 100 },
       { id: 'estop1', type: 'estop_button', pos: [-3.0, 0, 2.8], rotY: 0, estopPressed: false },
@@ -149,6 +155,8 @@ export const PRESETS = {
 
   lora_wireless_yki: {
     name: 'Kablosuz LoRa Telemetri (2 Ayrı Devre + LCD 16x2)',
+    summary: 'Sol ve sağ masa arasında fiziksel kablo yoktur! Soldaki STM32 + LiDAR hedef verisini LoRa SX1278 (CH1) ile kablosuz yayınlar; sağdaki ESP32 + YKİ alıcısı veriyi alıp 10-LED bar ve 16x2 LCD ekrana yansıtır.',
+    signalChain: ['Saha: LiPo → STM32 → LoRa CH1', 'RF Kablosuz Köprü', 'YKİ: LoRa CH1 → ESP32 → LCD'],
     parts: [
       // Sol Devre: Saha Kulesi (Verici)
       { id: 'lipo1', type: 'lipo_6s', pos: [-6.5, 0, 2.2], rotY: 0, psuOn: true },
@@ -225,6 +233,8 @@ if (pkt && pkt.kind === 'telemetry') {
 
   mosfet_breadboard_lab: {
     name: 'Breadboard + MOSFET + Diyot + BLDC Güç Lab',
+    summary: 'Mikrodenetleyici olmadan temel elektronik güç anahtarlama sahnesi: Butona bastığında 5V sinyal direnç üzerinden MOSFET Gate ucunu sürer ve 24V BLDC motoru döndürür; 1N4007 diyot ters akımı engeller.',
+    signalChain: ['24V + 1N4007 Diyot', 'BLDC Motor', 'Breadboard + Buton', 'IRLZ44N MOSFET'],
     parts: [
       { id: 'psu1', type: 'smps_psu', pos: [-4.2, 0, 2.0], rotY: 0, psuOn: true },
       { id: 'board1', type: 'breadboard', pos: [-0.2, 0, 1.8], rotY: 0 },
@@ -252,6 +262,8 @@ if (pkt && pkt.kind === 'telemetry') {
 
   esp32_sensor_lab: {
     name: 'ESP32 Sensör & Röle Lab',
+    summary: 'Ultrasonik mesafe sensörü (HC-SR04) önündeki hedef 6 metreden yakınsa ESP32 uyarı LED’ini, röleyi ve buzzer’ı tetikler. Hedefi sürükleyip yaklaştırarak alarmı test edebilirsin.',
+    signalChain: ['5V Güç', 'HC-SR04', 'ESP32', 'OLED + Röle + LED + Buzzer'],
     parts: [
       { id: 'psu1', type: 'smps_psu', pos: [-3.8, 0, 2.0], rotY: 0, psuOn: true },
       { id: 'esp1', type: 'esp32_devkit', pos: [0.0, 0, 0.2], rotY: 0 },
@@ -284,6 +296,8 @@ if (pkt && pkt.kind === 'telemetry') {
 
   rpi5_vision_servo: {
     name: 'Raspberry Pi 5 + Kamera + Servo',
+    summary: 'Raspberry Pi 5, OV9782 kameradan gelen hedef açısını okuyarak MG996R servoyu döndürür ve OLED ekrana durum bilgisi basar.',
+    signalChain: ['5V Güç', 'OV9782 Kamera', 'Raspberry Pi 5', 'Servo MG996R + OLED'],
     parts: [
       { id: 'psu1', type: 'smps_psu', pos: [-3.8, 0, 2.0], rotY: 0, psuOn: true },
       { id: 'rpi1', type: 'rpi5', pos: [0.0, 0, 0.2], rotY: 0 },
@@ -313,6 +327,8 @@ if (pkt && pkt.kind === 'telemetry') {
 
   camera_mono_digital_bs: {
     name: 'Kamera Monoküler + Dijital Boresight (LiDARsız)',
+    summary: 'LiDAR kullanmadan yalnızca OV9782 kamera görüntüsündeki hedef piksel genişliğinden mesafe kestirimi yapar. Sağ alt kamera penceresindeki "◎ Dijital" tuşuna basarak görüntüyü lazer vuruş noktasına sıfırlayabilirsin.',
+    signalChain: ['24V Güç', 'STM32', 'OV9782 Monoküler', 'İstifli Lazer + Dijital Boresight'],
     parts: [
       { id: 'psu1', type: 'smps_psu', pos: [-4.6, 0, 2.6], rotY: 0, psuOn: true },
       { id: 'estop1', type: 'estop_button', pos: [-2.2, 0, 2.8], rotY: 0, estopPressed: false },
@@ -389,6 +405,8 @@ if (cam && cam.kind === 'camera') {
 
   fritzing_classic_kit: {
     name: 'Fritzing Klasik Kit (Nano + L298N + DC Motor + 7-Seg)',
+    summary: 'Arduino Nano, KY-023 joystick’ten okuduğu yöne göre L298N sürücü ile DC motoru ileri/geri döndürür ve hızı 7-Segment göstergede 0–9 arası gösterir. Sürgülü anahtara tıklayarak devreyi kesebilirsin.',
+    signalChain: ['9V Pil → Anahtar', 'Buck 5V', 'Joystick + Arduino Nano', 'L298N + DC Motor + 7-Seg'],
     parts: [
       { id: 'bat9', type: 'battery_9v', pos: [-5.0, 0, 2.2], rotY: 0, psuOn: true, soc: 100 },
       { id: 'sw1', type: 'slide_switch', pos: [-3.4, 0, 2.2], rotY: 0, slidePos: 0 },
@@ -432,6 +450,8 @@ if (cam && cam.kind === 'camera') {
 
   empty_bench: {
     name: 'Boş Laboratuvar Masası',
+    summary: 'Sıfırdan kendi devreni kurmak için temiz başlangıç masası. Sol panelden istediğin kart, sensör ve aktüatörleri sürükleyip bırak, "〰 Kablo Bağla" veya sağdaki "Pinler" sekmesinden pinleri birleştir.',
+    signalChain: ['Sol Panelden Parça Ekle', 'Pinleri Bağla', 'Kodu Çalıştır'],
     parts: [
       { id: 'psu1', type: 'smps_psu', pos: [-3.8, 0, 2.0], rotY: 0, psuOn: true },
     ],
