@@ -20,7 +20,8 @@ const wb = new Workbench3D(container, engine, {
 });
 
 ui = new LabUI(engine, wb);
-ui.loadPreset('celikkubbe_ballistic_stacked');
+ui.loadPreset('celikkubbe_iff_arena');
+ui.setSimulationRunning(false, true);
 
 let lastTime = performance.now();
 let fpsAcc = 0;

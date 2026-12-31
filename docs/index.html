@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TARAGAY 3D Donanım &amp; Devre Laboratuvarı v4</title>
-  <script type="module" crossorigin src="./assets/index-DOOHgTDt.js"></script>
+  <script type="module" crossorigin src="./assets/index-C0_oODVk.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-BOLmW1nY.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-BDnS_Ozr.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-CsrxeRBO.css">
 </head>
 <body>
   <div id="app">
@@ -19,10 +19,10 @@
           <div class="brand-title">TARAGAY <span>v4</span></div>
         </div>
         <select id="preset-select" class="tool-select" title="Hazır sahne yükle">
+          <option value="celikkubbe_iff_arena" selected>Çelikkubbe Aşama 3 (IFF)</option>
           <option value="celikkubbe_ballistic_stacked">İstifli Taret (LiDAR+Lazer+Balistik)</option>
           <option value="camera_mono_digital_bs">Kamera Monoküler + Dijital BS (LiDARsız)</option>
           <option value="taragay_turret">TARAGAY 2-Eksen Taret</option>
-          <option value="celikkubbe_iff_arena">Çelikkubbe Aşama 3 (IFF)</option>
           <option value="fritzing_classic_kit">Fritzing Klasik Elektronik Kiti</option>
           <option value="lora_wireless_yki">Kablosuz LoRa Telemetri</option>
           <option value="mosfet_breadboard_lab">Breadboard + MOSFET + Diyot</option>
@@ -35,8 +35,8 @@
       <!-- Orta Bölge: Simülasyon & Düzenleme Modları -->
       <div class="tb-zone tb-center">
         <div class="toolbar-group">
-          <button id="btn-run" class="tool-btn primary active" title="Simülasyonu Çalıştır / Duraklat">
-            <span class="dot"></span><span id="run-label">Çalışıyor</span>
+          <button id="btn-run" class="tool-btn primary standby" title="Simülasyonu Başlat / Duraklat">
+            <span class="dot"></span><span id="run-label">▶ Başlat</span>
           </button>
           <button id="btn-reset-sim" class="tool-btn" title="Sıfırla">↻</button>
           <button id="btn-undo" class="tool-btn" title="Geri Al (Ctrl+Z)">↶</button>
@@ -139,6 +139,7 @@
           <div id="viewport"></div>
           <div id="labels-overlay"></div>
           <div id="wire-assist-bar" class="hidden"></div>
+          <button id="standby-start-pill" class="standby-pill hidden" title="Simülasyonu başlat">⏸ Simülasyon Beklemede · <b>▶ Başlat</b></button>
           <canvas id="pip-hud" width="280" height="168"></canvas>
           <button id="btn-pip-size" class="pip-resize-btn" title="Kamera penceresini büyüt / küçült">⤢</button>
           <button id="btn-pip-bs" class="pip-bs-btn" title="Dijital Boresight: Görüntüyü lazer vuruş noktasına kaydır">◎ Dijital</button>

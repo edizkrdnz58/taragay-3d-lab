@@ -20,7 +20,7 @@ export class LabUI {
     this.osc = null;
     this.selectedPartId = null;
     this.selectedWireId = null;
-    this.activePresetKey = 'celikkubbe_ballistic_stacked';
+    this.activePresetKey = 'celikkubbe_iff_arena';
     this.activeTab = 'control';
     this.openPinPickerKey = null;
     this.mapCategory = 'all';
@@ -71,6 +71,7 @@ export class LabUI {
       btnWiringMap: document.getElementById('btn-wiring-map'),
       btnHelp: document.getElementById('btn-help'),
       wireAssistBar: document.getElementById('wire-assist-bar'),
+      standbyStartPill: document.getElementById('standby-start-pill'),
       wiringMapModal: document.getElementById('wiring-map-modal'),
       btnCloseMap: document.getElementById('btn-close-map'),
       mapSearch: document.getElementById('map-search'),
@@ -164,10 +165,10 @@ export class LabUI {
     });
 
     this.el.btnRun.addEventListener('click', () => {
-      this.engine.running = !this.engine.running;
-      this.el.btnRun.classList.toggle('active', this.engine.running);
-      this.el.runLabel.textContent = this.engine.running ? 'Çalışıyor' : 'Duraklatıldı';
-      this.toast(this.engine.running ? 'Simülasyon başlatıldı.' : 'Simülasyon duraklatıldı.');
+      this.setSimulationRunning(!this.engine.running);
+    });
+    this.el.standbyStartPill?.addEventListener('click', () => {
+      this.setSimulationRunning(true);
     });
 
     this.el.btnReset.addEventListener('click', () => {
@@ -326,7 +327,10 @@ export class LabUI {
       });
     });
 
-    this.el.presetSelect.addEventListener('change', () => this.loadPreset(this.el.presetSelect.value));
+    this.el.presetSelect.addEventListener('change', () => {
+      this.loadPreset(this.el.presetSelect.value);
+      this.setSimulationRunning(true, true);
+    });
 
     this.el.btnSave.addEventListener('click', () => {
       const json = JSON.stringify(this.engine.exportJSON(), null, 2);
@@ -568,6 +572,7 @@ export class LabUI {
     if (!ws) {
       bar.classList.add('hidden');
       bar.innerHTML = '';
+      this._syncStandbyPill();
       return;
     }
     const p = this.engine.parts.get(ws.partId);
@@ -578,6 +583,7 @@ export class LabUI {
       <button class="assist-cancel" id="btn-cancel-wire">İptal (Esc)</button>
     `;
     bar.classList.remove('hidden');
+    this._syncStandbyPill();
     bar.querySelector('#btn-cancel-wire').addEventListener('click', () => {
       this.wb.cancelWire();
       this.openPinPickerKey = null;
@@ -1042,11 +1048,31 @@ export class LabUI {
       });
     });
 
-    this.el.btnCloseHelp?.addEventListener('click', () => this.closeHelpModal());
-    this.el.btnStartLab?.addEventListener('click', () => this.closeHelpModal());
+    this.el.btnCloseHelp?.addEventListener('click', () => this.closeHelpModal(false));
+    this.el.btnStartLab?.addEventListener('click', () => this.closeHelpModal(true));
     this.el.helpModal?.addEventListener('click', (e) => {
-      if (e.target === this.el.helpModal) this.closeHelpModal();
+      if (e.target === this.el.helpModal) this.closeHelpModal(false);
     });
+  }
+
+  setSimulationRunning(running, silent = false) {
+    this.engine.running = Boolean(running);
+    this.el.btnRun.classList.toggle('active', this.engine.running);
+    this.el.btnRun.classList.toggle('standby', !this.engine.running);
+    this.el.runLabel.textContent = this.engine.running ? 'Çalışıyor' : '▶ Başlat';
+    this._syncStandbyPill();
+    if (!silent) {
+      this.toast(this.engine.running ? 'Simülasyon başlatıldı.' : 'Simülasyon duraklatıldı.');
+    }
+  }
+
+  _syncStandbyPill() {
+    const pill = this.el.standbyStartPill;
+    if (!pill) return;
+    const helpOpen = this.el.helpModal && !this.el.helpModal.classList.contains('hidden');
+    const wireBarOpen = this.el.wireAssistBar && !this.el.wireAssistBar.classList.contains('hidden');
+    const show = !this.engine.running && !helpOpen && !wireBarOpen && this.engine.globalFaults.length === 0;
+    pill.classList.toggle('hidden', !show);
   }
 
   _maybeShowOnboarding() {
@@ -1062,13 +1088,19 @@ export class LabUI {
       this.el.chkHideOnboard.checked = localStorage.getItem(ONBOARD_STORAGE_KEY) === '1';
     } catch {}
     this.el.helpModal.classList.remove('hidden');
+    this._syncStandbyPill();
   }
 
-  closeHelpModal() {
+  closeHelpModal(startSim = false) {
     try {
       localStorage.setItem(ONBOARD_STORAGE_KEY, this.el.chkHideOnboard.checked ? '1' : '0');
     } catch {}
     this.el.helpModal.classList.add('hidden');
+    if (startSim) {
+      this.setSimulationRunning(true);
+    } else {
+      this._syncStandbyPill();
+    }
   }
 
   renderHelpModal() {
@@ -1674,6 +1706,7 @@ export class LabUI {
     } else {
       this.el.faultBanner.classList.add('hidden');
     }
+    this._syncStandbyPill();
 
     this._updateBuzzerAudio();
     this._drawScopeAndDmm();
