@@ -105,9 +105,13 @@ html, body {
   background: var(--card); color: var(--text);
   border: 1px solid var(--border); border-radius: 6px;
   padding: 0 7px; height: 28px; font-size: 11.5px; cursor: pointer;
-  max-width: 215px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tool-select:focus { outline: none; border-color: var(--accent); }
+.empty-bench-btn {
+  background: var(--card); border-color: var(--border);
+  height: 28px; padding: 0 8px; font-size: 11.5px;
+}
 
 /* ========== POPOVERS ========== */
 .popover-anchor { position: relative; }

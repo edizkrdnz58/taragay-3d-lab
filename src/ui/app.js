@@ -90,6 +90,7 @@ export class LabUI {
       btnClearAll: document.getElementById('btn-clear-all'),
       fileLoad: document.getElementById('file-load-json'),
       presetSelect: document.getElementById('preset-select'),
+      btnEmptyBench: document.getElementById('btn-empty-bench'),
       search: document.getElementById('part-search'),
       catTabs: document.getElementById('category-tabs'),
       partList: document.getElementById('part-list'),
@@ -329,7 +330,10 @@ export class LabUI {
 
     this.el.presetSelect.addEventListener('change', () => {
       this.loadPreset(this.el.presetSelect.value);
-      this.setSimulationRunning(true, true);
+    });
+    this.el.btnEmptyBench?.addEventListener('click', () => {
+      this.engine.pushUndo();
+      this.loadPreset('empty_bench', true);
     });
 
     this.el.btnSave.addEventListener('click', () => {
@@ -464,22 +468,24 @@ export class LabUI {
     window.addEventListener('blur', () => { keys.clear(); applyManual(); });
   }
 
-  loadPreset(key) {
+  loadPreset(key, preserveUndo = false) {
     const preset = PRESETS[key];
     if (!preset) return;
     this.activePresetKey = key;
     this.selectedWireId = null;
     this.openPinPickerKey = null;
-    this.engine.loadJSON(preset);
+    this.engine.loadJSON(preset, preserveUndo);
     this.wb.syncAllFromEngine();
     this.refreshProbeDropdowns();
     this.el.presetSelect.value = key;
+    this.el.btnEmptyBench?.classList.toggle('active', key === 'empty_bench');
+    this.setSimulationRunning(false, true);
     const turret = [...this.engine.parts.values()].find(p => p.type === 'pan_tilt_turret');
     const firstMcu = [...this.engine.parts.values()].find(p => CATALOG[p.type].category === 'mcu');
     this.wb.selectPart(turret ? turret.id : firstMcu ? firstMcu.id : null);
     if (!this.el.helpModal.classList.contains('hidden')) this.renderHelpModal();
     if (!this.el.wiringMapModal.classList.contains('hidden')) this.renderWiringMap();
-    this.toast(`Sahne: ${preset.name}`);
+    this.toast(`Sahne yüklendi: ${preset.name} (Başlatmak için ▶ Başlat'a tıkla)`);
   }
 
   refreshProbeDropdowns() {
